@@ -1,0 +1,88 @@
+# Catalogue des algorithmes.
+#  primitive : valeur CycloneDX 1.6
+#  quantum   : vulnerable | resistant | unknown | not-applicable
+#  public_key: true si l'algorithme entre dans le score de préparation PQC
+#  nist_level: catégorie de sécurité NIST (0 = aucune). Absent si non défini.
+#  classical : bits de sécurité classique. Absent si non établi.
+#
+# Catégories NIST : 1 ≈ AES-128, 2 ≈ collision SHA-256, 3 ≈ AES-192,
+#                   4 ≈ collision SHA-384, 5 ≈ AES-256.
+
+MD2:      {primitive: hash, quantum: not-applicable, nist_level: 0}
+MD4:      {primitive: hash, quantum: not-applicable, nist_level: 0}
+MD5:      {primitive: hash, quantum: not-applicable, nist_level: 0}
+SHA-1:    {primitive: hash, quantum: not-applicable, nist_level: 0}
+SHA-224:  {primitive: hash, quantum: resistant, classical: 112}
+SHA-256:  {primitive: hash, quantum: resistant, nist_level: 2, classical: 128}
+SHA-384:  {primitive: hash, quantum: resistant, nist_level: 4, classical: 192}
+SHA-512:  {primitive: hash, quantum: resistant, nist_level: 5, classical: 256}
+SHA3-224: {primitive: hash, quantum: resistant, classical: 112}
+SHA3-256: {primitive: hash, quantum: resistant, nist_level: 2, classical: 128}
+SHA3-384: {primitive: hash, quantum: resistant, nist_level: 4, classical: 192}
+SHA3-512: {primitive: hash, quantum: resistant, nist_level: 5, classical: 256}
+SHAKE128: {primitive: xof, quantum: resistant}
+SHAKE256: {primitive: xof, quantum: resistant}
+BLAKE2b:  {primitive: hash, quantum: resistant}
+BLAKE2s:  {primitive: hash, quantum: resistant}
+
+HMAC-MD5:    {primitive: mac, quantum: not-applicable}
+HMAC-SHA-1:  {primitive: mac, quantum: not-applicable}
+HMAC-SHA-224: {primitive: mac, quantum: resistant}
+HMAC-SHA-256: {primitive: mac, quantum: resistant}
+HMAC-SHA-384: {primitive: mac, quantum: resistant}
+HMAC-SHA-512: {primitive: mac, quantum: resistant}
+HMAC-SHA3-256: {primitive: mac, quantum: resistant}
+HMAC:        {primitive: mac, quantum: unknown}
+
+AES:               {primitive: block-cipher, quantum: resistant}
+ChaCha20:          {primitive: stream-cipher, quantum: resistant}
+ChaCha20-Poly1305: {primitive: ae, quantum: resistant, classical: 256}
+Fernet:            {primitive: ae, quantum: resistant, classical: 128}
+Camellia:          {primitive: block-cipher, quantum: resistant}
+DES:               {primitive: block-cipher, quantum: not-applicable, nist_level: 0}
+3DES:              {primitive: block-cipher, quantum: not-applicable, nist_level: 0}
+RC2:               {primitive: block-cipher, quantum: not-applicable, nist_level: 0}
+RC4:               {primitive: stream-cipher, quantum: not-applicable, nist_level: 0}
+Blowfish:          {primitive: block-cipher, quantum: not-applicable}
+CAST5:             {primitive: block-cipher, quantum: not-applicable}
+IDEA:              {primitive: block-cipher, quantum: not-applicable}
+
+PBKDF2:   {primitive: kdf, quantum: not-applicable}
+scrypt:   {primitive: kdf, quantum: not-applicable}
+bcrypt:   {primitive: kdf, quantum: not-applicable}
+Argon2id: {primitive: kdf, quantum: not-applicable}
+Argon2:   {primitive: kdf, quantum: not-applicable}
+HKDF:     {primitive: kdf, quantum: not-applicable}
+
+RSA:     {primitive: pke, quantum: vulnerable, public_key: true, nist_level: 0}
+DSA:     {primitive: signature, quantum: vulnerable, public_key: true, nist_level: 0}
+DH:      {primitive: key-agree, quantum: vulnerable, public_key: true, nist_level: 0}
+ECDSA:   {primitive: signature, quantum: vulnerable, public_key: true, nist_level: 0}
+ECDH:    {primitive: key-agree, quantum: vulnerable, public_key: true, nist_level: 0}
+EC:      {primitive: unknown, quantum: vulnerable, public_key: true, nist_level: 0}
+Ed25519: {primitive: signature, quantum: vulnerable, public_key: true, nist_level: 0, classical: 128}
+Ed448:   {primitive: signature, quantum: vulnerable, public_key: true, nist_level: 0, classical: 224}
+X25519:  {primitive: key-agree, quantum: vulnerable, public_key: true, nist_level: 0, classical: 128}
+X448:    {primitive: key-agree, quantum: vulnerable, public_key: true, nist_level: 0, classical: 224}
+
+ML-KEM-512:  {primitive: kem, quantum: resistant, public_key: true, nist_level: 1}
+ML-KEM-768:  {primitive: kem, quantum: resistant, public_key: true, nist_level: 3}
+ML-KEM-1024: {primitive: kem, quantum: resistant, public_key: true, nist_level: 5}
+ML-DSA-44:   {primitive: signature, quantum: resistant, public_key: true, nist_level: 2}
+ML-DSA-65:   {primitive: signature, quantum: resistant, public_key: true, nist_level: 3}
+ML-DSA-87:   {primitive: signature, quantum: resistant, public_key: true, nist_level: 5}
+SLH-DSA:     {primitive: signature, quantum: resistant, public_key: true}
+X25519MLKEM768: {primitive: combiner, quantum: resistant, public_key: true, nist_level: 3}
+
+JWT-none:        {primitive: signature, quantum: not-applicable}
+JWT-unverified:  {primitive: signature, quantum: not-applicable}
+TLS-unverified:  {primitive: other, quantum: not-applicable}
+insecure-random: {primitive: drbg, quantum: not-applicable}
+unknown:         {primitive: unknown, quantum: unknown}
+
+SSLv2:   {primitive: other, quantum: unknown}
+SSLv3:   {primitive: other, quantum: unknown}
+TLSv1.0: {primitive: other, quantum: unknown}
+TLSv1.1: {primitive: other, quantum: unknown}
+TLSv1.2: {primitive: other, quantum: unknown}
+TLSv1.3: {primitive: other, quantum: unknown}

@@ -1,0 +1,34 @@
+[build-system]
+requires = ["hatchling>=1.24"]
+build-backend = "hatchling.build"
+
+[project]
+name = "cbom-scan"
+version = "1.0.0"
+description = "Inventaire cryptographique (CBOM CycloneDX 1.6), préparation post-quantique et contrôle de Pull Request"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+dependencies = [
+  "tree-sitter>=0.25,<0.28",
+  "tree-sitter-python>=0.25,<0.26",
+  "cryptography>=48",
+  "cyclonedx-python-lib[json-validation]>=11,<12",
+  "typer>=0.20",
+  "rich>=14",
+  "PyYAML>=6",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+demo = ["argon2-cffi>=23"]
+
+[project.scripts]
+cbom-scan = "cbomscan.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/cbomscan"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

@@ -1,0 +1,301 @@
+# Politique de classement. La PREMIÈRE règle qui correspond l'emporte.
+#
+# Conditions de `when` (toutes doivent être vraies) :
+#   algorithm / usage / mode / kind : liste de valeurs acceptées
+#   flag            : drapeau présent sur l'actif
+#   not_flag        : drapeau absent
+#   key_size_below  : taille connue et strictement inférieure
+#   key_size_missing: true si la taille est inconnue
+#   quantum         : exposition quantique issue du catalogue
+#
+# `recommendation` est un texte, ou un dictionnaire indexé par usage
+# (clé `default` obligatoire).
+# Les références indiquent l'origine de la règle. Les seuils sont des choix de
+# cette politique : vérifiez-les avant tout usage réglementaire.
+
+version: "1.0"
+rules:
+  # ── Contextes qui neutralisent une alerte ────────────────────────────────
+  - id: IN001
+    title: Hachage déclaré hors usage de sécurité
+    severity: info
+    classical: ok
+    when: {usage: [non-security]}
+    recommendation: "Déclaré avec usedforsecurity=False. Vérifier que le résultat ne protège rien."
+    reference: "Documentation Python, module hashlib"
+
+  # ── Contrôles désactivés ─────────────────────────────────────────────────
+  - id: CR008
+    title: Vérification du certificat TLS désactivée
+    severity: critical
+    classical: broken
+    when: {algorithm: [TLS-unverified]}
+    recommendation: "Réactiver la vérification. Pour une autorité interne, fournir son certificat (cafile=...)."
+    reference: "CWE-295"
+
+  - id: CR009
+    title: Jeton JWT accepté ou émis sans signature vérifiée
+    severity: critical
+    classical: broken
+    when: {algorithm: [JWT-none, JWT-unverified]}
+    recommendation: "Vérifier la signature avec une liste explicite d'algorithmes, sans « none »."
+    reference: "RFC 8725 ; CWE-347"
+
+  - id: CR012
+    title: Générateur pseudo-aléatoire non cryptographique pour un secret
+    severity: high
+    classical: weak
+    when: {algorithm: [insecure-random]}
+    recommendation: "Utiliser le module secrets (ou os.urandom)."
+    reference: "Documentation Python, modules random et secrets ; CWE-338"
+
+  # ── Protocoles ───────────────────────────────────────────────────────────
+  - id: CR007
+    title: Version de protocole obsolète
+    severity: critical
+    classical: broken
+    when: {algorithm: [SSLv2, SSLv3, TLSv1.0, TLSv1.1]}
+    recommendation: "Exiger TLS 1.2 au minimum et préférer TLS 1.3."
+    reference: "RFC 8996 ; RFC 7568 ; RFC 6176"
+
+  # ── Mots de passe ────────────────────────────────────────────────────────
+  - id: CR010
+    title: Mot de passe haché avec une fonction rapide
+    severity: critical
+    classical: broken
+    when: {algorithm: [MD2, MD4, MD5, SHA-1], usage: [password-hash]}
+    recommendation: "Utiliser Argon2id et prévoir la migration des anciens hachages."
+    reference: "OWASP Password Storage Cheat Sheet"
+
+  - id: CR010
+    title: Mot de passe haché avec une fonction rapide
+    severity: high
+    classical: weak
+    when: {algorithm: [SHA-224, SHA-256, SHA-384, SHA-512, SHA3-224, SHA3-256, SHA3-384, SHA3-512, BLAKE2b, BLAKE2s], usage: [password-hash]}
+    recommendation: "Un hachage rapide ne protège pas un mot de passe. Utiliser Argon2id."
+    reference: "OWASP Password Storage Cheat Sheet"
+
+  - id: CR011
+    title: Nombre d'itérations PBKDF2 insuffisant
+    severity: high
+    classical: weak
+    when: {algorithm: [PBKDF2], flag: low-iterations}
+    recommendation: "Augmenter le nombre d'itérations (ordre de grandeur OWASP : 600 000 avec SHA-256) ou passer à Argon2id."
+    reference: "OWASP Password Storage Cheat Sheet"
+
+  - id: RV004
+    title: Nombre d'itérations PBKDF2 non résolu
+    severity: review
+    classical: unknown
+    when: {algorithm: [PBKDF2], flag: unknown-iterations}
+    recommendation: "La valeur vient d'une expression non résolue : la contrôler manuellement."
+    reference: "Limite de l'analyse statique"
+
+  # ── Hachages ─────────────────────────────────────────────────────────────
+  - id: RV006
+    title: SHA-1 utilisé dans un remplissage OAEP/MGF1
+    severity: review
+    classical: weak
+    when: {algorithm: [SHA-1], usage: [padding]}
+    recommendation: "Pas d'attaque pratique connue dans cet emploi, mais préférer SHA-256."
+    reference: "RFC 8017"
+
+  - id: CR001
+    title: MD2/MD4/MD5, résistance aux collisions cassée
+    severity: critical
+    classical: broken
+    when: {algorithm: [MD2, MD4, MD5]}
+    recommendation:
+      default: "Dépend de l'usage : SHA-256 (intégrité), HMAC-SHA-256 (authentification), Argon2id (mots de passe)."
+      cert-signature: "Réémettre le certificat avec une signature SHA-256 au minimum."
+      signature: "Signer avec SHA-256 au minimum."
+    reference: "RFC 6151"
+
+  - id: CR002
+    title: SHA-1, résistance aux collisions cassée
+    severity: critical
+    classical: broken
+    when: {algorithm: [SHA-1]}
+    recommendation:
+      default: "Dépend de l'usage : SHA-256 (intégrité), HMAC-SHA-256 (authentification), Argon2id (mots de passe)."
+      cert-signature: "Réémettre le certificat avec une signature SHA-256 au minimum."
+      signature: "Signer avec SHA-256 au minimum."
+      kdf: "Utiliser SHA-256 dans la dérivation de clé."
+    reference: "NIST SP 800-131A"
+
+  - id: RV001
+    title: HMAC reposant sur MD5 ou SHA-1
+    severity: medium
+    classical: weak
+    when: {algorithm: [HMAC-MD5, HMAC-SHA-1]}
+    recommendation: "Pas cassé de la même façon que le hachage seul, mais à remplacer par HMAC-SHA-256."
+    reference: "RFC 6151 ; NIST SP 800-131A"
+
+  # ── Chiffrement symétrique ───────────────────────────────────────────────
+  - id: CR003
+    title: Chiffrement obsolète
+    severity: critical
+    classical: broken
+    when: {algorithm: [DES, RC2, RC4]}
+    recommendation: "Utiliser AES-256-GCM ou ChaCha20-Poly1305."
+    reference: "NIST SP 800-131A ; RFC 7465"
+
+  - id: CR013
+    title: Chiffrement déprécié (bloc de 64 bits)
+    severity: high
+    classical: weak
+    when: {algorithm: [3DES, Blowfish, CAST5, IDEA]}
+    recommendation: "Utiliser AES-256-GCM ou ChaCha20-Poly1305."
+    reference: "NIST SP 800-131A ; attaque Sweet32"
+
+  - id: CR004
+    title: Mode ECB, la structure des données reste visible
+    severity: critical
+    classical: broken
+    when: {mode: [ECB]}
+    recommendation: "Utiliser un mode authentifié : AES-256-GCM."
+    reference: "NIST SP 800-38A"
+
+  - id: RV002
+    title: Mode de chiffrement sans authentification intégrée
+    severity: review
+    classical: unknown
+    when: {mode: [CBC, CTR, CFB, CFB8, OFB]}
+    recommendation: "Vérifier qu'un MAC protège le chiffré, sinon passer à AES-256-GCM."
+    reference: "NIST SP 800-38A ; CWE-353"
+
+  # ── Clés publiques ───────────────────────────────────────────────────────
+  - id: CR005
+    title: Taille de clé insuffisante
+    severity: critical
+    classical: broken
+    when: {algorithm: [RSA, DSA, DH], key_size_below: 2048}
+    recommendation:
+      default: "Taille insuffisante : RSA-3072 en transition, puis mécanisme post-quantique adapté à l'usage."
+      signature: "Taille insuffisante : RSA-3072 ou ECDSA P-256 en transition, puis ML-DSA."
+      key-establishment: "Taille insuffisante : passer à un échange hybride X25519 + ML-KEM-768."
+      encryption: "Taille insuffisante : passer à un schéma hybride X25519 + ML-KEM-768 + AES-256-GCM."
+    reference: "NIST SP 800-131A ; ANSSI, guide des mécanismes cryptographiques"
+
+  - id: CR006
+    title: Courbe elliptique trop petite
+    severity: critical
+    classical: broken
+    when: {algorithm: [ECDSA, ECDH, EC], key_size_below: 224}
+    recommendation: "Utiliser P-256 au minimum en transition, puis un mécanisme post-quantique."
+    reference: "NIST SP 800-131A"
+
+  # ── Certificats et clés ──────────────────────────────────────────────────
+  - id: CR016
+    title: Clé privée présente dans le dépôt
+    severity: high
+    classical: weak
+    when: {kind: [key], flag: private-key}
+    recommendation: "La retirer, la révoquer et la renouveler (elle reste dans l'historique Git). Utiliser un coffre à secrets."
+    reference: "CWE-321"
+
+  - id: CR014
+    title: Certificat expiré
+    severity: high
+    classical: weak
+    when: {kind: [certificate], flag: expired}
+    recommendation: "Renouveler le certificat."
+    reference: "RFC 5280"
+
+  - id: CR015
+    title: Certificat proche de l'expiration
+    severity: medium
+    classical: ok
+    when: {kind: [certificate], flag: expires-soon}
+    recommendation: "Planifier le renouvellement."
+    reference: "Politique cbom-scan (moins de 30 jours)"
+
+  - id: CR017
+    title: DSA est déprécié pour la signature
+    severity: medium
+    classical: weak
+    when: {algorithm: [DSA]}
+    recommendation: "Ne plus créer de signatures DSA ; préparer ML-DSA."
+    reference: "NIST FIPS 186-5"
+
+  - id: RV003
+    title: Remplissage RSA PKCS#1 v1.5 pour le chiffrement
+    severity: medium
+    classical: weak
+    when: {algorithm: [RSA], flag: pkcs1v15-encryption}
+    recommendation: "Utiliser OAEP, ou mieux un échange hybride."
+    reference: "RFC 8017 ; attaque de Bleichenbacher"
+
+  - id: RV004
+    title: Paramètre non résolu
+    severity: review
+    classical: unknown
+    when: {flag: unresolved}
+    recommendation: "L'algorithme ou sa taille vient d'une expression non résolue : vérifier manuellement."
+    reference: "Limite de l'analyse statique"
+
+  # ── Hybride et exposition quantique ──────────────────────────────────────
+  - id: PQ004
+    title: Composant classique d'un schéma hybride
+    severity: ok
+    classical: ok
+    when: {flag: hybrid}
+    recommendation: "Hybride probable détecté. Vérifier que les deux composants sont réellement combinés."
+    reference: "ANSSI, avis sur la migration post-quantique"
+
+  - id: PQ001
+    title: Établissement de clé vulnérable au quantique
+    severity: quantum
+    classical: ok
+    when: {quantum: [vulnerable], usage: [key-establishment, encryption]}
+    recommendation: "Exposé à la collecte actuelle pour déchiffrement futur : viser X25519 + ML-KEM-768."
+    reference: "NIST FIPS 203 ; ANSSI, avis sur la migration post-quantique"
+
+  - id: PQ002
+    title: Signature vulnérable au quantique
+    severity: quantum
+    classical: ok
+    when: {quantum: [vulnerable], usage: [signature, cert-signature]}
+    recommendation: "Planifier ML-DSA ou SLH-DSA, en hybride pendant la transition."
+    reference: "NIST FIPS 204 et 205"
+
+  - id: PQ003
+    title: Clé publique vulnérable au quantique
+    severity: quantum
+    classical: ok
+    when: {quantum: [vulnerable]}
+    recommendation: "Identifier l'usage : ML-KEM pour établir une clé, ML-DSA ou SLH-DSA pour signer."
+    reference: "NIST FIPS 203, 204 et 205"
+
+  # ── Observations ─────────────────────────────────────────────────────────
+  - id: RV005
+    title: Taille de clé AES non déterminée
+    severity: review
+    classical: unknown
+    when: {algorithm: [AES], key_size_missing: true}
+    recommendation: "Confirmer que la clé fait 256 bits."
+    reference: "Limite de l'analyse statique"
+
+  - id: IN002
+    title: AES-128 ou AES-192
+    severity: info
+    classical: ok
+    when: {algorithm: [AES], key_size_below: 256}
+    recommendation: "Acceptable aujourd'hui ; préférer AES-256 pour les données à longue durée de vie."
+    reference: "ANSSI, avis sur la migration post-quantique"
+
+  - id: IN003
+    title: Protocole TLS actuel
+    severity: info
+    classical: ok
+    when: {algorithm: [TLSv1.2]}
+    recommendation: "Conserver TLS 1.2 avec des suites AEAD si nécessaire, et préférer TLS 1.3."
+    reference: "RFC 9325"
+
+  - id: OK001
+    title: Aucune règle enfreinte
+    severity: ok
+    classical: ok
+    when: {}
+    recommendation: "Algorithme approprié. La gestion des clés et des nonces n'est pas vérifiée."
+    reference: "Politique cbom-scan"

@@ -1,0 +1,15 @@
+# Copier en .cbomscan.yml à la racine du dossier analysé.
+exclude:
+  - "tests/fixtures/*"
+strict_pqc: false
+# min_score: 80
+disabled_rules: []
+
+# Priorité de migration, d'après l'inégalité de Mosca : X + Y > Z.
+mosca:
+  data_lifetime_years: 10     # X : durée pendant laquelle les données restent secrètes
+  migration_years: 5          # Y : temps nécessaire pour migrer
+  quantum_horizon_years: 10   # Z : HYPOTHÈSE de votre organisation, pas une prévision
+  paths:
+    - path: "medical/*"
+      data_lifetime_years: 30
