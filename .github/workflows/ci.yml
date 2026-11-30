@@ -1,0 +1,39 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ["3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+      - run: pip install -e '.[dev,demo]'
+      - run: pytest -q
+      - run: python benchmarks/evaluate_corpus.py
+      - name: L'outil s'analyse lui-même
+        run: cbom-scan src --no-cbom
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build -t cbom-scan .
+      - name: Le dépôt post-quantique passe
+        run: docker run --rm --network none -v "$PWD/examples/pqc:/src:ro" cbom-scan /src --no-cbom
+      - name: Le dépôt vulnérable est bloqué (code 1)
+        run: |
+          set +e
+          docker run --rm --network none -v "$PWD/examples/vulnerable:/src:ro" cbom-scan /src --no-cbom
+          test $? -eq 1

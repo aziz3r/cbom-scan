@@ -1,0 +1,25 @@
+# À copier dans .github/workflows/ du dépôt à protéger.
+# Remplacez REF par une étiquette ou, mieux, un SHA de commit.
+name: Contrôle cryptographique
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+  pull-requests: write     # commentaire (inopérant pour les forks)
+  security-events: write   # seulement si upload-sarif vaut true
+
+jobs:
+  cbom:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0   # nécessaire pour comparer à la branche de base
+          persist-credentials: false
+      - uses: aziz3r/cbom-scan@REF
+        with:
+          path: "."
+          strict-pqc: "false"
+          upload-sarif: "false"

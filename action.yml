@@ -1,0 +1,107 @@
+name: "cbom-scan"
+description: "Inventaire cryptographique (CycloneDX CBOM) et blocage des régressions dans les Pull Requests"
+inputs:
+  path:
+    description: "Dossier à analyser, relatif au dépôt"
+    default: "."
+  strict-pqc:
+    description: "Bloquer aussi les nouveaux usages vulnérables au quantique"
+    default: "false"
+  min-score:
+    description: "Score d'hygiène minimal (facultatif)"
+    default: ""
+  comment:
+    description: "Publier ou mettre à jour un commentaire sur la Pull Request"
+    default: "true"
+  upload-sarif:
+    description: "Envoyer le SARIF à GitHub Code Scanning (permission security-events: write)"
+    default: "false"
+  github-token:
+    description: "Jeton utilisé pour le commentaire"
+    default: ${{ github.token }}
+outputs:
+  exit-code:
+    description: "0 validé, 1 bloqué, 2 analyse impossible"
+    value: ${{ steps.scan.outputs.exit-code }}
+
+runs:
+  using: "composite"
+  steps:
+    - uses: actions/setup-python@v7
+      id: python
+      with:
+        python-version: "3.12"
+        update-environment: false
+
+    # Environnement isolé, hors du dépôt analysé.
+    - name: Installer cbom-scan
+      shell: bash
+      env:
+        PYTHON: ${{ steps.python.outputs.python-path }}
+        ACTION_PATH: ${{ github.action_path }}
+      run: |
+        cd "$RUNNER_TEMP"
+        "$PYTHON" -I -m venv "$RUNNER_TEMP/cbom-venv"
+        "$RUNNER_TEMP/cbom-venv/bin/python" -I -m pip install --quiet "$ACTION_PATH"
+
+    # On appelle le script console, jamais « python -m » : sinon un module placé
+    # dans la Pull Request (yaml.py, par exemple) serait importé et exécuté.
+    - name: Analyser
+      id: scan
+      shell: bash
+      env:
+        SCAN_PATH: ${{ inputs.path }}
+        STRICT_PQC: ${{ inputs.strict-pqc }}
+        MIN_SCORE: ${{ inputs.min-score }}
+        BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        REPORT_DIR: ${{ runner.temp }}/cbom-reports
+        ACTION_PATH: ${{ github.action_path }}
+      run: |
+        set +e
+        PATH="$RUNNER_TEMP/cbom-venv/bin:$PATH" bash "$ACTION_PATH/scripts/ci_gate.sh"
+        echo "exit-code=$?" >> "$GITHUB_OUTPUT"
+        if [ -f "$REPORT_DIR/comment.md" ]; then
+          cat "$REPORT_DIR/comment.md" >> "$GITHUB_STEP_SUMMARY"
+        fi
+
+    - name: Joindre le CBOM aux artefacts
+      if: always()
+      uses: actions/upload-artifact@v7
+      with:
+        name: cbom-${{ github.job }}-${{ strategy.job-index }}
+        path: ${{ runner.temp }}/cbom-reports/
+        if-no-files-found: warn
+
+    # Les PR venant d'un fork ont un jeton en lecture seule : l'échec du
+    # commentaire est toléré. Ne contournez pas cela avec pull_request_target.
+    - name: Commenter la Pull Request
+      if: inputs.comment == 'true' && github.event_name == 'pull_request'
+      continue-on-error: true
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        REPOSITORY: ${{ github.repository }}
+        NUMBER: ${{ github.event.pull_request.number }}
+        BODY: ${{ runner.temp }}/cbom-reports/comment.md
+      run: |
+        [ -f "$BODY" ] || exit 0
+        existing=$(gh api --paginate "repos/$REPOSITORY/issues/$NUMBER/comments" \
+          --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- cbom-scan-report -->"))) | .id' | head -n 1)
+        if [ -n "$existing" ]; then
+          gh api --method PATCH "repos/$REPOSITORY/issues/comments/$existing" -F body=@"$BODY" >/dev/null
+        else
+          gh api --method POST "repos/$REPOSITORY/issues/$NUMBER/comments" -F body=@"$BODY" >/dev/null
+        fi
+
+    - name: Envoyer le SARIF
+      if: always() && inputs.upload-sarif == 'true' && steps.scan.outputs.exit-code != '2'
+      uses: github/codeql-action/upload-sarif@v4
+      with:
+        sarif_file: ${{ runner.temp }}/cbom-reports/cbom.sarif
+        category: cbom-scan
+
+    - name: Appliquer la décision
+      shell: bash
+      env:
+        CODE: ${{ steps.scan.outputs.exit-code }}
+      run: exit "${CODE:-2}"

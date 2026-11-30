@@ -1,0 +1,101 @@
+"""Éléments partagés par les rapports."""
+
+from __future__ import annotations
+
+import re
+
+from .. import __version__
+from ..models import Finding
+from ..scanner import ScanResult
+
+_CONTROL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f​-‏ -‮⁦-⁩]")
+
+
+def clean(value: str) -> str:
+    """Retire les caractères de contrôle (séquences ANSI, inversions bidi)."""
+    return _CONTROL_RE.sub("�", value)
+
+
+def location(finding: Finding) -> str:
+    asset = finding.asset
+    return clean(f"{asset.path}:{asset.line}" if asset.line else asset.path)
+
+
+def score_text(value: int | None) -> str:
+    return "non évaluable" if value is None else f"{value}/100"
+
+
+def status_text(result: ScanResult, finding: Finding) -> str:
+    if finding.suppressed:
+        return "exception"
+    if not result.has_baseline:
+        return ""
+    return "nouveau" if finding.status == "new" else "existant"
+
+
+def finding_dict(result: ScanResult, finding: Finding) -> dict:
+    asset = finding.asset
+    return {
+        "rule": finding.rule_id,
+        "severity": finding.severity.value,
+        "severity_label": finding.severity.label,
+        "title": finding.title,
+        "algorithm": asset.display_name,
+        "usage": asset.usage,
+        "location": location(finding),
+        "path": clean(asset.path),
+        "line": asset.line,
+        "symbol": clean(asset.symbol),
+        "source": asset.source,
+        "confidence": asset.confidence,
+        "classical": finding.classical.value,
+        "quantum": finding.quantum.value,
+        "priority": finding.priority,
+        "recommendation": finding.recommendation,
+        "reference": finding.reference,
+        "blocking": finding.blocking,
+        "status": status_text(result, finding),
+        "suppression_reason": clean(finding.suppression_reason or "") or None,
+        "fingerprint": finding.fingerprint,
+    }
+
+
+def result_dict(result: ScanResult) -> dict:
+    coverage = result.coverage
+    return {
+        "tool": {"name": "cbom-scan", "version": __version__},
+        "target": clean(result.target),
+        "timestamp": result.timestamp.isoformat(),
+        "duration_seconds": round(result.duration, 3),
+        "scores": {"hygiene": result.scores.hygiene, "pqc_readiness": result.scores.pqc},
+        "gate": {"passed": result.gate.passed, "reasons": result.gate.reasons,
+                 "strict_pqc": result.strict_pqc, "min_score": result.min_score,
+                 "baseline": result.has_baseline},
+        "counts": dict(result.counts()),
+        "coverage": {
+            "files_seen": coverage.files_seen, "python_files": coverage.python_files,
+            "pki_files": coverage.pki_files,
+            "parse_errors": [clean(p) for p in coverage.parse_errors],
+            "skipped": [clean(p) for p in coverage.skipped],
+            "unsupported_languages": coverage.unsupported,
+            "network_errors": [clean(p) for p in coverage.network_errors],
+            "notes": [clean(p) for p in coverage.notes],
+        },
+        "findings": [finding_dict(result, f) for f in result.findings],
+    }
+
+
+def coverage_warnings(result: ScanResult) -> list[str]:
+    coverage = result.coverage
+    warnings = []
+    if coverage.parse_errors:
+        warnings.append(f"{len(coverage.parse_errors)} fichier(s) avec erreur de syntaxe (analyse partielle) : "
+                        + ", ".join(coverage.parse_errors[:5]))
+    if coverage.skipped:
+        warnings.append(f"{len(coverage.skipped)} élément(s) non analysé(s) : "
+                        + ", ".join(coverage.skipped[:5]))
+    if coverage.unsupported:
+        listing = ", ".join(f"{name} ({count})" for name, count in sorted(coverage.unsupported.items()))
+        warnings.append(f"Langages non analysés : {listing}")
+    warnings += coverage.network_errors + coverage.notes
+    return [clean(w) for w in warnings]
