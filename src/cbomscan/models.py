@@ -7,11 +7,11 @@ Les analyseurs produisent des *faits* (``Asset``). Le moteur de politique les
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from enum import Enum
+from enum import StrEnum
 from typing import Any
 
 
-class Severity(str, Enum):
+class Severity(StrEnum):
     CRITICAL = "critical"
     HIGH = "high"
     MEDIUM = "medium"
@@ -37,7 +37,7 @@ class Severity(str, Enum):
         }[self.value]
 
 
-class Classical(str, Enum):
+class Classical(StrEnum):
     """Axe 1 : robustesse face aux attaques actuelles."""
 
     OK = "ok"
@@ -46,7 +46,7 @@ class Classical(str, Enum):
     UNKNOWN = "unknown"
 
 
-class Quantum(str, Enum):
+class Quantum(StrEnum):
     """Axe 2 : exposition à un ordinateur quantique."""
 
     VULNERABLE = "vulnerable"

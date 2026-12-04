@@ -16,6 +16,8 @@ SHA-224:  {primitive: hash, quantum: resistant, classical: 112}
 SHA-256:  {primitive: hash, quantum: resistant, nist_level: 2, classical: 128}
 SHA-384:  {primitive: hash, quantum: resistant, nist_level: 4, classical: 192}
 SHA-512:  {primitive: hash, quantum: resistant, nist_level: 5, classical: 256}
+SHA-512/224: {primitive: hash, quantum: resistant, classical: 112}
+SHA-512/256: {primitive: hash, quantum: resistant, nist_level: 2, classical: 128}
 SHA3-224: {primitive: hash, quantum: resistant, classical: 112}
 SHA3-256: {primitive: hash, quantum: resistant, nist_level: 2, classical: 128}
 SHA3-384: {primitive: hash, quantum: resistant, nist_level: 4, classical: 192}
@@ -39,6 +41,8 @@ ChaCha20:          {primitive: stream-cipher, quantum: resistant}
 ChaCha20-Poly1305: {primitive: ae, quantum: resistant, classical: 256}
 Fernet:            {primitive: ae, quantum: resistant, classical: 128}
 Camellia:          {primitive: block-cipher, quantum: resistant}
+SM4:               {primitive: block-cipher, quantum: resistant, classical: 128}
+SEED:              {primitive: block-cipher, quantum: resistant, classical: 128}
 DES:               {primitive: block-cipher, quantum: not-applicable, nist_level: 0}
 3DES:              {primitive: block-cipher, quantum: not-applicable, nist_level: 0}
 RC2:               {primitive: block-cipher, quantum: not-applicable, nist_level: 0}

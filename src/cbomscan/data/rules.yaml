@@ -100,6 +100,14 @@ rules:
     recommendation: "Pas d'attaque pratique connue dans cet emploi, mais préférer SHA-256."
     reference: "RFC 8017"
 
+  - id: RV007
+    title: MD5 ou SHA-1 utilisé comme empreinte d'identification
+    severity: medium
+    classical: weak
+    when: {algorithm: [MD2, MD4, MD5, SHA-1], usage: [fingerprint]}
+    recommendation: "Une empreinte sert à reconnaître un objet : préférer SHA-256 (SSH recommande SHA256:)."
+    reference: "RFC 6151 ; RFC 4716"
+
   - id: CR001
     title: MD2/MD4/MD5, résistance aux collisions cassée
     severity: critical

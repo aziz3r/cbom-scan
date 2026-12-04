@@ -39,7 +39,7 @@ def write(tmp_path):
 
 def make_certificate(key=None, days: int = 365, subject="localhost", issuer=None, signer=None):
     key = key or ec.generate_private_key(ec.SECP256R1())
-    now = dt.datetime.now(dt.timezone.utc)
+    now = dt.datetime.now(dt.UTC)
     name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, subject)])
     issuer_name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, issuer or subject)])
     certificate = (

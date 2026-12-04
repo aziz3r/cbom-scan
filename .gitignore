@@ -11,3 +11,5 @@ dist/
 *.key
 *.pem
 .env
+.coverage
+htmlcov/

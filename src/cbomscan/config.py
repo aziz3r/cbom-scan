@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 import yaml
 
@@ -34,13 +35,13 @@ _KEYS = {"exclude", "strict_pqc", "min_score", "disabled_rules", "mosca"}
 _MOSCA_KEYS = {"data_lifetime_years", "migration_years", "quantum_horizon_years", "paths"}
 
 
-def _integer(value, name: str, low: int = 0, high: int = 200) -> int:
+def _integer(value: Any, name: str, low: int = 0, high: int = 200) -> int:
     if type(value) is not int or not low <= value <= high:
         raise ConfigError(f"{name} doit être un entier entre {low} et {high}")
     return value
 
 
-def _strings(value, name: str) -> list[str]:
+def _strings(value: Any, name: str) -> list[str]:
     if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
         raise ConfigError(f"{name} doit être une liste de chaînes")
     return value

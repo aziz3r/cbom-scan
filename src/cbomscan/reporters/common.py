@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from typing import Any
 
 from .. import __version__
 from ..models import Finding
@@ -33,7 +34,7 @@ def status_text(result: ScanResult, finding: Finding) -> str:
     return "nouveau" if finding.status == "new" else "existant"
 
 
-def finding_dict(result: ScanResult, finding: Finding) -> dict:
+def finding_dict(result: ScanResult, finding: Finding) -> dict[str, Any]:
     asset = finding.asset
     return {
         "rule": finding.rule_id,
@@ -60,7 +61,7 @@ def finding_dict(result: ScanResult, finding: Finding) -> dict:
     }
 
 
-def result_dict(result: ScanResult) -> dict:
+def result_dict(result: ScanResult) -> dict[str, Any]:
     coverage = result.coverage
     return {
         "tool": {"name": "cbom-scan", "version": __version__},
