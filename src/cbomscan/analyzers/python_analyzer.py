@@ -26,6 +26,8 @@ SECRET_RE = re.compile(
 KDF_IMPLEMENTATION_RE = re.compile(r"kdf|bcrypt|scrypt|argon|derive|prf|hmac|sha_?crypt|md5_?crypt", re.I)
 FINGERPRINT_RE = re.compile(r"fingerprint", re.I)
 HASH_METADATA = {"digest_size", "block_size", "name"}
+# Méthodes où un hachage identifie un objet (CertID d'OCSP, RFC 6960) au lieu de le protéger.
+IDENTIFYING_CALLS = ("add_certificate", "add_response", "add_certificate_by_hash")
 
 HASHES = {
     "md2": "MD2", "md4": "MD4", "md5": "MD5", "sha1": "SHA-1", "sha": "SHA-1",
@@ -303,6 +305,15 @@ class _Run:
             return "fingerprint"
         return "unknown"
 
+    def _identifies_an_object(self, node: Node) -> bool:
+        """`builder.add_certificate(cert, issuer, hashes.SHA1())` : le hachage nomme le certificat."""
+        parent = self.up(node)
+        if parent is None or parent.type != "argument_list":
+            return False
+        outer = self.up(parent)
+        function = outer.child_by_field_name("function") if outer is not None else None
+        return function is not None and text(function).endswith(IDENTIFYING_CALLS)
+
     def _reads_only_metadata(self, node: Node) -> bool:
         """`sha1().digest_size` : on ne hache rien, on lit une propriété."""
         parent = self.up(node)
@@ -480,6 +491,8 @@ class _Run:
             (prefix(_CIPHERS + "modes."), self.h_bare_mode),
             (prefix(_KDF), self.h_pyca_kdf),
             (exact("cryptography.hazmat.primitives.hmac.HMAC"), self.h_pyca_hmac),
+            (exact("cryptography.hazmat.primitives.twofactor.hotp.HOTP",
+                   "cryptography.hazmat.primitives.twofactor.totp.TOTP"), self.h_one_time_password),
             (prefix(_ASYM), self.h_pyca_asymmetric),
             (exact("cryptography.fernet.Fernet", "cryptography.fernet.Fernet.generate_key"), self.h_fernet),
             (prefix("Crypto.Hash."), self.h_dome_hash),
@@ -515,6 +528,8 @@ class _Run:
         security = call.arg(None, "usedforsecurity")
         if (security is not None and call.r.value(security) is False) or self._reads_only_metadata(call.node):
             usage = "non-security"
+        elif self._identifies_an_object(call.node):
+            usage = "fingerprint"
         else:
             usage = self.hash_usage(call.node) if self._padding_parent(call.node) is None else "padding"
         parent = self.up(self.up(call.node))
@@ -578,6 +593,14 @@ class _Run:
         else:
             self.emit(call.node, "HMAC", usage="mac", symbol=call.fqn, confidence="low",
                       flags={"unresolved"})
+
+    def h_one_time_password(self, call: Call) -> None:
+        """HOTP et TOTP (RFC 4226, 6238) reposent sur HMAC : SHA-1 y est le défaut normatif."""
+        name = self.hash_name(call.arg(2, "algorithm"))
+        if name:
+            self.emit(call.node, f"HMAC-{name}", usage="mac", symbol=call.fqn)
+        else:
+            self.emit(call.node, "HMAC", usage="mac", symbol=call.fqn, confidence="low", flags={"unresolved"})
 
     def _pbkdf2(self, call: Call, digest: str | None, iterations: Any) -> None:
         flags: set[str] = set()
