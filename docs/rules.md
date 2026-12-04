@@ -18,26 +18,27 @@ Les références indiquent l'origine d'une règle. Les gravités et les seuils s
 | 8 | CR011 | ÉLEVÉE | oui | Nombre d'itérations PBKDF2 insuffisant | OWASP Password Storage Cheat Sheet |
 | 9 | RV004 | À VÉRIFIER | non | Nombre d'itérations PBKDF2 non résolu | Limite de l'analyse statique |
 | 10 | RV006 | À VÉRIFIER | non | SHA-1 utilisé dans un remplissage OAEP/MGF1 | RFC 8017 |
-| 11 | CR001 | CRITIQUE | oui | MD2/MD4/MD5, résistance aux collisions cassée | RFC 6151 |
-| 12 | CR002 | CRITIQUE | oui | SHA-1, résistance aux collisions cassée | NIST SP 800-131A |
-| 13 | RV001 | MOYENNE | non | HMAC reposant sur MD5 ou SHA-1 | RFC 6151 ; NIST SP 800-131A |
-| 14 | CR003 | CRITIQUE | oui | Chiffrement obsolète | NIST SP 800-131A ; RFC 7465 |
-| 15 | CR013 | ÉLEVÉE | oui | Chiffrement déprécié (bloc de 64 bits) | NIST SP 800-131A ; attaque Sweet32 |
-| 16 | CR004 | CRITIQUE | oui | Mode ECB, la structure des données reste visible | NIST SP 800-38A |
-| 17 | RV002 | À VÉRIFIER | non | Mode de chiffrement sans authentification intégrée | NIST SP 800-38A ; CWE-353 |
-| 18 | CR005 | CRITIQUE | oui | Taille de clé insuffisante | NIST SP 800-131A ; ANSSI, guide des mécanismes cryptographiques |
-| 19 | CR006 | CRITIQUE | oui | Courbe elliptique trop petite | NIST SP 800-131A |
-| 20 | CR016 | ÉLEVÉE | oui | Clé privée présente dans le dépôt | CWE-321 |
-| 21 | CR014 | ÉLEVÉE | oui | Certificat expiré | RFC 5280 |
-| 22 | CR015 | MOYENNE | non | Certificat proche de l'expiration | Politique cbom-scan (moins de 30 jours) |
-| 23 | CR017 | MOYENNE | non | DSA est déprécié pour la signature | NIST FIPS 186-5 |
-| 24 | RV003 | MOYENNE | non | Remplissage RSA PKCS#1 v1.5 pour le chiffrement | RFC 8017 ; attaque de Bleichenbacher |
-| 25 | RV004 | À VÉRIFIER | non | Paramètre non résolu | Limite de l'analyse statique |
-| 26 | PQ004 | CONFORME | non | Composant classique d'un schéma hybride | ANSSI, avis sur la migration post-quantique |
-| 27 | PQ001 | ATTENTION PQC | non | Établissement de clé vulnérable au quantique | NIST FIPS 203 ; ANSSI, avis sur la migration post-quantique |
-| 28 | PQ002 | ATTENTION PQC | non | Signature vulnérable au quantique | NIST FIPS 204 et 205 |
-| 29 | PQ003 | ATTENTION PQC | non | Clé publique vulnérable au quantique | NIST FIPS 203, 204 et 205 |
-| 30 | RV005 | À VÉRIFIER | non | Taille de clé AES non déterminée | Limite de l'analyse statique |
-| 31 | IN002 | INFO | non | AES-128 ou AES-192 | ANSSI, avis sur la migration post-quantique |
-| 32 | IN003 | INFO | non | Protocole TLS actuel | RFC 9325 |
-| 33 | OK001 | CONFORME | non | Aucune règle enfreinte | Politique cbom-scan |
+| 11 | RV007 | MOYENNE | non | MD5 ou SHA-1 utilisé comme empreinte d'identification | RFC 6151 ; RFC 4716 |
+| 12 | CR001 | CRITIQUE | oui | MD2/MD4/MD5, résistance aux collisions cassée | RFC 6151 |
+| 13 | CR002 | CRITIQUE | oui | SHA-1, résistance aux collisions cassée | NIST SP 800-131A |
+| 14 | RV001 | MOYENNE | non | HMAC reposant sur MD5 ou SHA-1 | RFC 6151 ; NIST SP 800-131A |
+| 15 | CR003 | CRITIQUE | oui | Chiffrement obsolète | NIST SP 800-131A ; RFC 7465 |
+| 16 | CR013 | ÉLEVÉE | oui | Chiffrement déprécié (bloc de 64 bits) | NIST SP 800-131A ; attaque Sweet32 |
+| 17 | CR004 | CRITIQUE | oui | Mode ECB, la structure des données reste visible | NIST SP 800-38A |
+| 18 | RV002 | À VÉRIFIER | non | Mode de chiffrement sans authentification intégrée | NIST SP 800-38A ; CWE-353 |
+| 19 | CR005 | CRITIQUE | oui | Taille de clé insuffisante | NIST SP 800-131A ; ANSSI, guide des mécanismes cryptographiques |
+| 20 | CR006 | CRITIQUE | oui | Courbe elliptique trop petite | NIST SP 800-131A |
+| 21 | CR016 | ÉLEVÉE | oui | Clé privée présente dans le dépôt | CWE-321 |
+| 22 | CR014 | ÉLEVÉE | oui | Certificat expiré | RFC 5280 |
+| 23 | CR015 | MOYENNE | non | Certificat proche de l'expiration | Politique cbom-scan (moins de 30 jours) |
+| 24 | CR017 | MOYENNE | non | DSA est déprécié pour la signature | NIST FIPS 186-5 |
+| 25 | RV003 | MOYENNE | non | Remplissage RSA PKCS#1 v1.5 pour le chiffrement | RFC 8017 ; attaque de Bleichenbacher |
+| 26 | RV004 | À VÉRIFIER | non | Paramètre non résolu | Limite de l'analyse statique |
+| 27 | PQ004 | CONFORME | non | Composant classique d'un schéma hybride | ANSSI, avis sur la migration post-quantique |
+| 28 | PQ001 | ATTENTION PQC | non | Établissement de clé vulnérable au quantique | NIST FIPS 203 ; ANSSI, avis sur la migration post-quantique |
+| 29 | PQ002 | ATTENTION PQC | non | Signature vulnérable au quantique | NIST FIPS 204 et 205 |
+| 30 | PQ003 | ATTENTION PQC | non | Clé publique vulnérable au quantique | NIST FIPS 203, 204 et 205 |
+| 31 | RV005 | À VÉRIFIER | non | Taille de clé AES non déterminée | Limite de l'analyse statique |
+| 32 | IN002 | INFO | non | AES-128 ou AES-192 | ANSSI, avis sur la migration post-quantique |
+| 33 | IN003 | INFO | non | Protocole TLS actuel | RFC 9325 |
+| 34 | OK001 | CONFORME | non | Aucune règle enfreinte | Politique cbom-scan |

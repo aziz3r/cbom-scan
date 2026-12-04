@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime as dt
 import hashlib
 from pathlib import Path
+from typing import Any
 
 from cyclonedx.model import Property
 from cyclonedx.model.bom import Bom
@@ -12,9 +13,17 @@ from cyclonedx.model.bom_ref import BomRef
 from cyclonedx.model.component import Component, ComponentType
 from cyclonedx.model.component_evidence import ComponentEvidence, Occurrence
 from cyclonedx.model.crypto import (
-    AlgorithmProperties, CertificateProperties, CryptoAssetType, CryptoMode, CryptoPrimitive,
-    CryptoProperties, ProtocolProperties, ProtocolPropertiesCipherSuite, ProtocolPropertiesType,
-    RelatedCryptoMaterialProperties, RelatedCryptoMaterialType,
+    AlgorithmProperties,
+    CertificateProperties,
+    CryptoAssetType,
+    CryptoMode,
+    CryptoPrimitive,
+    CryptoProperties,
+    ProtocolProperties,
+    ProtocolPropertiesCipherSuite,
+    ProtocolPropertiesType,
+    RelatedCryptoMaterialProperties,
+    RelatedCryptoMaterialType,
 )
 from cyclonedx.output.json import JsonV1Dot6
 from cyclonedx.schema import SchemaVersion
@@ -35,7 +44,7 @@ class CbomValidationError(RuntimeError):
     pass
 
 
-def _ref(*parts) -> str:
+def _ref(*parts: object) -> str:
     digest = hashlib.sha256("\x1f".join(map(str, parts)).encode()).hexdigest()[:16]
     return f"crypto-{digest}"
 
@@ -50,7 +59,7 @@ def _algorithm_properties(finding: Finding) -> CryptoProperties:
         primitive = "signature"
     nist_level = entry.get("nist_level")
     if asset.algorithm == "AES":
-        nist_level = {128: 1, 192: 3, 256: 5}.get(asset.key_size)
+        nist_level = {128: 1, 192: 3, 256: 5}.get(asset.key_size) if asset.key_size is not None else None
     classical = entry.get("classical")
     if asset.algorithm == "AES":
         classical = asset.key_size
@@ -100,7 +109,7 @@ def _properties(findings: list[Finding]) -> list[Property]:
     return properties
 
 
-def _grouping_key(finding: Finding) -> tuple:
+def _grouping_key(finding: Finding) -> tuple[Any, ...]:
     asset = finding.asset
     if asset.kind in {"certificate", "key"}:
         return (asset.kind, asset.path, asset.line, asset.context)
@@ -129,7 +138,7 @@ def build_bom(result: ScanResult) -> Bom:
     for name, value in summary.items():
         bom.metadata.properties.add(Property(name=name, value=value))
 
-    groups: dict[tuple, list[Finding]] = {}
+    groups: dict[tuple[Any, ...], list[Finding]] = {}
     for finding in result.active:
         groups.setdefault(_grouping_key(finding), []).append(finding)
 

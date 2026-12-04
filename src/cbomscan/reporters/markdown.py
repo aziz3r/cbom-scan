@@ -47,14 +47,14 @@ def render(result: ScanResult) -> str:
     if violations:
         title = ("Nouvelles violations bloquantes" if result.has_baseline
                  else "Violations bloquantes")
-        lines += [f"### {title}", ""] + _rows(violations) + [""]
+        lines += [f"### {title}", "", *_rows(violations), ""]
 
     warnings = [f for f in result.active if f not in violations and f.status == "new"
                 and f.severity not in {Severity.OK, Severity.INFO}]
     if warnings:
         title = "Autres nouvelles alertes (non bloquantes)" if result.has_baseline else "Avertissements"
         lines += [f"<details><summary>{title} : {len(warnings)}</summary>", ""]
-        lines += _rows(warnings) + ["", "</details>", ""]
+        lines += [*_rows(warnings), "", "</details>", ""]
 
     if result.has_baseline:
         existing = sum(1 for f in result.active

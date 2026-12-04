@@ -127,3 +127,82 @@ def test_serve_requires_a_folder():
     from cbomscan.cli import app
 
     assert CliRunner().invoke(app, ["--serve"]).exit_code == 2
+
+
+# ── Cas limites ──────────────────────────────────────────────────────────────
+def test_unknown_pages_and_methods(web):
+    assert request(web, url="/inconnue", token=False)[0].status == 404
+    assert request(web, url="/api/inconnu")[0].status == 404
+    assert request(web, "POST", "/autre", {"path": ""})[0].status == 404
+    assert request(web, "PUT", "/", token=False)[0].status in {404, 501}
+
+
+def test_internal_errors_never_leak_a_traceback(web, monkeypatch):
+    from cbomscan import server
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("secret interne /Users/moi")
+
+    monkeypatch.setattr(server, "run_scan", boom)
+    response, content = request(web, "POST", "/api/scan", {"path": "projet"})
+    assert response.status == 500 and "secret" not in content and "/Users" not in content
+    assert json.loads(content) == {"error": "erreur interne : RuntimeError"}
+
+
+def test_listing_a_file_is_rejected_and_listing_is_capped(web, monkeypatch):
+    from cbomscan import server
+
+    assert request(web, url="/api/folders?path=projet/app.py")[0].status == 400
+    for index in range(5):
+        (web.root / f"d{index}").mkdir()
+    monkeypatch.setattr(server, "MAX_ENTRIES", 3)
+    data = json.loads(request(web, url="/api/folders?path=")[1])
+    assert len(data["folders"]) == 3 and data["truncated"] is True
+
+
+def test_too_many_files_asks_for_a_subfolder(web, monkeypatch):
+    from cbomscan import server
+
+    for index in range(4):
+        (web.root / "projet" / f"f{index}.py").write_text("x = 1\n")
+    monkeypatch.setattr(server, "MAX_FILES", 3)
+    status, data = scan_request(web, "projet")
+    assert status == 413 and "sous-dossier" in data["error"]
+
+
+def test_config_of_the_scanned_folder_is_used_and_validated(web):
+    (web.root / "projet" / ".cbomscan.yml").write_text("disabled_rules: [CR001]\n")
+    assert scan_request(web, "projet")[1]["report"]["gate"]["passed"] is True
+    (web.root / "projet" / ".cbomscan.yml").write_text("oups: 1\n")
+    status, data = scan_request(web, "projet")
+    assert status == 422 and "clés inconnues" in data["error"]
+
+
+def test_strict_mode_is_honoured(web):
+    (web.root / "projet" / "q.py").write_text(
+        "from cryptography.hazmat.primitives.asymmetric import x25519\nx25519.X25519PrivateKey.generate()\n")
+    (web.root / "projet" / "app.py").write_text("x = 1\n")
+    assert scan_request(web, "projet")[1]["report"]["gate"]["passed"] is True
+    body = {"path": "projet", "strict_pqc": True}
+    _, content = request(web, "POST", "/api/scan", body)
+    assert json.loads(content)["report"]["gate"]["passed"] is False
+
+
+def test_page_for_an_analysed_hostile_name_stays_inert(web):
+    (web.root / "projet" / "<img src=x onerror=alert(1)>.py").write_text("import hashlib\nhashlib.md5(b'')\n")
+    _, data = scan_request(web, "projet")
+    assert any("<img" in f["path"] for f in data["report"]["findings"])  # donnée brute : rendue par textContent
+    _, page = request(web, token=False)
+    assert "<img" not in page
+
+
+def test_serve_function_starts_and_stops(tmp_path, monkeypatch, capsys):
+    from cbomscan import server
+
+    def interrupted(self):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(server.Server, "serve_forever", interrupted)
+    server.serve(tmp_path, 0)
+    output = capsys.readouterr().out
+    assert "http://127.0.0.1:" in output and "Arrêt" in output

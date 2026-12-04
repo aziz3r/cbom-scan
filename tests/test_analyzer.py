@@ -161,3 +161,34 @@ def test_syntax_error_still_analyzes_what_it_can():
 
 def test_deeply_nested_input_does_not_crash(analyze):
     analyze("x = " + "[" * 3000 + "]" * 3000)
+
+
+# ── Contexte : erreurs de jugement relevées sur du code réel ─────────────────
+@pytest.mark.parametrize("code, rule", [
+    # PyCryptodome : étapes internes de bcrypt/PBKDF2, pas un stockage de mot de passe
+    ("from Crypto.Hash import SHA512\ndef _bcrypt_pbkdf(password, salt):\n    return SHA512.new(password).digest()\n", "OK001"),
+    ("from Crypto.Hash import SHA256\ndef _pbkdf2_hmac_assist(password):\n    return SHA256.new(password).digest()\n", "OK001"),
+    # Paramiko : on lit seulement la taille du condensat
+    ("from hashlib import sha1\nsalt = os.urandom(sha1().digest_size)\n", "IN001"),
+    ("import hashlib\nsize = hashlib.md5().block_size\n", "IN001"),
+    # Paramiko : empreinte d'identification d'une clé
+    ("from hashlib import md5\ndef get_fingerprint(self):\n    return md5(self.asbytes()).digest()\n", "RV007"),
+    # Vrai problème : doit rester bloquant
+    ("import hashlib\ndef store(password):\n    return hashlib.sha256(password.encode()).hexdigest()\n", "CR010"),
+    ("import hashlib\ndef f(data):\n    return hashlib.md5(data).digest()\n", "CR001"),
+])
+def test_context_aware_judgement(analyze, code, rule):
+    finding = only(analyze(code))
+    assert finding.rule_id == rule
+    assert finding.blocking is (rule in {"CR010", "CR001"})
+
+
+def test_truncated_sha512_has_its_real_name(analyze):
+    code = 'from Crypto.Hash import SHA512\nSHA512.new(truncate="256")\nSHA512.new(truncate="224")\nSHA512.new()\n'
+    assert [f.asset.algorithm for f in analyze(code)] == ["SHA-512/256", "SHA-512/224", "SHA-512"]
+
+
+def test_sha1_hashing_data_in_a_kdf_is_still_reported(analyze):
+    code = "import hashlib\ndef derive_key(data):\n    return hashlib.sha1(data).digest()\n"
+    finding = only(analyze(code))
+    assert (finding.rule_id, finding.asset.usage, finding.blocking) == ("CR002", "kdf", True)

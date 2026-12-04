@@ -6,6 +6,7 @@ import datetime as dt
 import os
 import time
 from collections import Counter
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from fnmatch import fnmatch
 from pathlib import Path
@@ -50,7 +51,7 @@ class ScanResult:
     strict_pqc: bool = False
     min_score: int | None = None
     has_baseline: bool = False
-    timestamp: dt.datetime = field(default_factory=lambda: dt.datetime.now(dt.timezone.utc))
+    timestamp: dt.datetime = field(default_factory=lambda: dt.datetime.now(dt.UTC))
 
     @property
     def active(self) -> list[Finding]:
@@ -60,7 +61,7 @@ class ScanResult:
     def violations(self) -> list[Finding]:
         return [f for f in self.active if f.blocking and f.status == "new"]
 
-    def counts(self) -> Counter:
+    def counts(self) -> Counter[str]:
         return Counter(f.severity.value for f in self.active)
 
 
@@ -72,7 +73,7 @@ def _excluded(relative: str, patterns: list[str]) -> bool:
     return False
 
 
-def iter_files(root: Path, exclude: list[str], coverage: Coverage):
+def iter_files(root: Path, exclude: list[str], coverage: Coverage) -> Iterator[tuple[Path, str]]:
     """Fichiers réguliers sous `root`. Les liens symboliques ne sont pas suivis."""
     if root.is_file():
         yield root, root.name
@@ -109,7 +110,7 @@ def scan(
     target: Path | None,
     config: Config | None = None,
     tls_targets: list[str] | None = None,
-    baseline: Counter | None = None,
+    baseline: Counter[str] | None = None,
     strict_pqc: bool = False,
     min_score: int | None = None,
     today: dt.date | None = None,
@@ -150,6 +151,9 @@ def scan(
                     raise ScanError(f"échec d'analyse de {relative} : {type(error).__name__}: {error}") from error
                 if has_error:
                     coverage.parse_errors.append(relative)
+                if any("context-limited" in a.flags for a in assets):
+                    coverage.notes.append(
+                        f"{relative} : analyse de contexte limitée (fichier très volumineux ou imbriqué)")
                 file_findings = [evaluate(a, config, strict_pqc) for a in assets]
                 coverage.notes += baseline_module.apply_suppressions(
                     file_findings, data.decode("utf-8", "replace").split("\n"), today)

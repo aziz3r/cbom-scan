@@ -9,6 +9,21 @@ permissions:
   contents: read
 
 jobs:
+  qualite:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: pip install -e '.[dev,demo]'
+      - name: Lint
+        run: ruff check .
+      - name: Typage strict
+        run: mypy
+      - name: Documentation des règles à jour
+        run: python scripts/build_rules_doc.py && git diff --exit-code docs/rules.md
+
   tests:
     runs-on: ubuntu-latest
     strategy:
@@ -20,7 +35,8 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - run: pip install -e '.[dev,demo]'
-      - run: pytest -q
+      - name: Tests avec couverture (échoue sous 90 %)
+        run: coverage run -m pytest -q && coverage report
       - run: python benchmarks/evaluate_corpus.py
       - name: L'outil s'analyse lui-même
         run: cbom-scan src --no-cbom
