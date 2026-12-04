@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import datetime as dt
 import re
+import warnings
 from typing import Any
 
 from cryptography import x509
@@ -23,6 +24,20 @@ from cryptography.hazmat.primitives.asymmetric import (
 )
 
 from ..models import Asset
+
+# La bibliothèque avertit à la lecture de formats anciens (DSA, FFDH, numéros de série
+# négatifs, noms d'attributs hors norme). Ce sont précisément les objets qu'un
+# inventaire doit lire : ces messages précis sont du bruit, les autres restent visibles.
+_NOISY_WARNINGS = (r"Diffie-Hellman over finite fields", r"SSH DSA keys", r"Parsed a serial number",
+                   r"Attribute's length must be")
+
+
+def silence_known_library_warnings() -> None:
+    for message in _NOISY_WARNINGS:
+        warnings.filterwarnings("ignore", message=f".*{message}.*")
+
+
+silence_known_library_warnings()
 
 PKI_SUFFIXES = {".pem", ".crt", ".cer", ".der", ".key", ".pub", ".p12", ".pfx"}
 EXPIRY_WARNING_DAYS = 30

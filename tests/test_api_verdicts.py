@@ -219,6 +219,15 @@ CASES = [
     ("identifiant local de même nom",
      'def f(PROTOCOL_TLSv1):\n    return PROTOCOL_TLSv1\n',
      []),
+    ("HOTP et TOTP reposent sur HMAC",
+     'from cryptography.hazmat.primitives.hashes import SHA1, SHA256\nfrom cryptography.hazmat.primitives.twofactor.hotp import HOTP\nfrom cryptography.hazmat.primitives.twofactor.totp import TOTP\nHOTP(k, 6, SHA1())\nTOTP(k, 8, SHA256(), 30)\nTOTP(k, 8, algo, 30)\n',
+     [('HMAC-SHA-1', 'RV001'), ('HMAC-SHA-256', 'OK001'), ('HMAC', 'RV004')]),
+    ("SHA-1 comme CertID OCSP",
+     'from cryptography.x509 import ocsp\nfrom cryptography.hazmat.primitives import hashes\nocsp.OCSPRequestBuilder().add_certificate(cert, issuer, hashes.SHA1())\n',
+     [('SHA-1', 'RV007')]),
+    ("SHA-1 hors CertID reste bloquant",
+     'from cryptography.hazmat.primitives import hashes\nbuilder.sign(key, hashes.SHA1())\n',
+     [('SHA-1', 'CR002')]),
 ]
 
 

@@ -329,3 +329,17 @@ def test_plain_tcp_service_is_not_reported_as_tls():
         listener.close()
     assert [a for a in assets if a.kind == "certificate"] == []
     assert errors and not any(a.algorithm.startswith("TLSv") for a in assets)
+
+
+def test_known_noisy_library_warnings_are_filtered_but_others_are_not():
+    import warnings
+
+    from cbomscan.analyzers.pki import silence_known_library_warnings
+
+    with warnings.catch_warnings(record=True) as caught:
+        silence_known_library_warnings()  # pytest restaure les filtres après la collecte
+        warnings.warn("Diffie-Hellman over finite fields (FFDH) is deprecated", UserWarning, stacklevel=1)
+        warnings.warn("Parsed a serial number which wasn't positive", UserWarning, stacklevel=1)
+        warnings.warn("Attribute's length must be >= 2 and <= 2, but it was 8", UserWarning, stacklevel=1)
+        warnings.warn("un avertissement qui doit rester visible", UserWarning, stacklevel=1)
+    assert [str(w.message) for w in caught] == ["un avertissement qui doit rester visible"]

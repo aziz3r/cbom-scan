@@ -180,22 +180,31 @@ Médiane de 3 analyses sur un Mac ARM, aux commits figés ([détails](benchmarks
 
 | Dépôt | Fichiers Python | Certificats et clés | Analyse |
 |---|--:|--:|--:|
-| python-jose | 38 | 0 | 0,18 s |
-| PyJWT | 26 | 9 | 0,25 s |
-| Paramiko | 70 | 26 | 0,74 s |
-| PyCryptodome | 264 | 246 | 2,80 s |
+| Flask | 83 | 0 | 0,41 s |
+| PyJWT | 26 | 9 | 0,27 s |
+| Paramiko | 70 | 26 | 0,69 s |
+| PyCryptodome | 264 | 246 | 2,79 s |
+| cryptography | 245 | 1 338 | 3,59 s |
+| Django | 2 943 | 0 | 15,55 s |
 
-La génération et la validation du CBOM s'ajoutent à ce temps (0,02 à 0,54 s).
+La génération et la validation du CBOM s'ajoutent à ce temps (jusqu'à 7 s pour
+1 338 fichiers de clés). Le temps est **linéaire** : des tests le vérifient sur des
+fichiers conçus pour ralentir l'analyse.
 
-**Qualité** ([détails et réserves](benchmarks/REVIEW.md)) :
+**Qualité** ([méthode, réserves et limites](benchmarks/REVIEW.md)) :
 
-- corpus annoté : précision 100 %, rappel 85,1 % cas difficiles compris. Le corpus
-  a le même auteur que l'outil : ce chiffre sert surtout contre les régressions ;
-- 60 alertes réelles tirées au hasard : 58 correctes, 1 bug (corrigé depuis), 1
-  imprécision. Relecture non indépendante ;
-- la règle `CR010`, fondée sur les noms de variables, a donné 4 faux positifs sur
-  4 dans le code de PyCryptodome qui implémente bcrypt et OpenSSH ;
-- le rappel sur des dépôts réels n'a pas été mesuré.
+- **424 tests, couverture de 95 %** (lignes et branches), `ruff` et `mypy --strict`
+  sans erreur. Les tests incluent des propriétés générées automatiquement, des
+  réécritures d'un même appel de huit façons, et un verdict figé pour chaque API reconnue ;
+- **rappel mesuré contre un détecteur de référence indépendant**, sur 8 dépôts réels :
+  93,7 % brut (2 930 sur 3 127), 94,6 % après retrait du bruit du détecteur, et
+  99,4 % hors du motif « instance `PyJWT()` », qui est une limite connue. Cette
+  classification est de ma main ;
+- **précision** : sur 60 alertes tirées au hasard, l'algorithme annoncé est exact
+  dans les 60 cas, et 4 gravités étaient contestables (de l'ordre de 93 % de
+  gravités justes). Elles ont été corrigées *après* avoir vu l'échantillon ;
+- le corpus annoté donne 100 % de précision et 85,1 % de rappel, mais il a le même
+  auteur que l'outil : il sert aux non-régressions.
 
 ## Positionnement
 
@@ -218,22 +227,17 @@ une politique lisible en YAML. Aucune comparaison chiffrée n'a été faite.
 ## Développement
 
 ```bash
-.venv/bin/pytest -q
+.venv/bin/ruff check . && .venv/bin/mypy && .venv/bin/coverage run -m pytest -q && .venv/bin/coverage report
 ```
 
-```bash
-.venv/bin/python benchmarks/evaluate_corpus.py
-```
-
-Pour ajouter une règle : modifiez `rules.yaml` (l'ordre compte), ajoutez un test,
-puis lancez `scripts/build_rules_doc.py`. Pour reconnaître une API : ajoutez un
-gestionnaire dans `python_analyzer.py` et un cas positif **et** un cas piège.
+Voir [CONTRIBUTING.md](CONTRIBUTING.md) pour les règles de conception, l'ajout d'une
+API ou d'une règle, et [CHANGELOG.md](CHANGELOG.md). Pour signaler une vulnérabilité :
+[SECURITY.md](SECURITY.md).
 
 ## Pistes d'évolution
 
-TypeScript et Java, fichiers de configuration serveur, suivi des objets entre
-fonctions, étiquette `SHA-512/256`, réduction des faux positifs de `CR010`,
-dépendances verrouillées.
+TypeScript et Java, fichiers de configuration serveur, suivi du type des objets
+(instances comme `PyJWT()`), dépendances verrouillées, comparaison chiffrée avec CBOMkit.
 
 ## Licence
 
