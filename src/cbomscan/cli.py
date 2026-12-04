@@ -5,9 +5,9 @@ from __future__ import annotations
 import json
 import shlex
 import sys
-from enum import Enum
+from enum import StrEnum
 from pathlib import Path
-from typing import Annotated, Optional
+from typing import Annotated, NoReturn
 
 import typer
 from rich.console import Console
@@ -25,7 +25,7 @@ app = typer.Typer(add_completion=False, pretty_exceptions_enable=False,
                   context_settings={"help_option_names": ["-h", "--help"]})
 
 
-class Format(str, Enum):
+class Format(StrEnum):
     table = "table"
     json = "json"
     markdown = "markdown"
@@ -37,7 +37,7 @@ def _version(value: bool) -> None:
         raise typer.Exit()
 
 
-def _fail(message: str) -> None:
+def _fail(message: str) -> NoReturn:
     Console(stderr=True, highlight=False).print(f"Erreur : {message}", markup=False)
     raise typer.Exit(EXIT_ERROR)
 
@@ -63,31 +63,31 @@ def _repository_prefix(target: Path) -> str:
 
 @app.command()
 def run(
-    target: Annotated[Optional[Path], typer.Argument(help="Dossier ou fichier à analyser.")] = None,
-    tls: Annotated[Optional[list[str]], typer.Option(
+    target: Annotated[Path | None, typer.Argument(help="Dossier ou fichier à analyser.")] = None,
+    tls: Annotated[list[str] | None, typer.Option(
         "--tls", help="Serveur à inspecter (hôte:port). Répétable. Uniquement avec autorisation.")] = None,
     output_format: Annotated[Format, typer.Option("--format", help="Sortie standard.")] = Format.table,
     cbom_path: Annotated[Path, typer.Option("--cbom", help="Fichier CBOM à écrire.")] = Path("cbom.json"),
     no_cbom: Annotated[bool, typer.Option("--no-cbom", help="Ne pas écrire de CBOM.")] = False,
-    sarif_path: Annotated[Optional[Path], typer.Option("--sarif", help="Écrire un rapport SARIF.")] = None,
-    sarif_prefix: Annotated[Optional[str], typer.Option(
+    sarif_path: Annotated[Path | None, typer.Option("--sarif", help="Écrire un rapport SARIF.")] = None,
+    sarif_prefix: Annotated[str | None, typer.Option(
         "--sarif-prefix", help="Préfixe des chemins SARIF (déduit par défaut).")] = None,
-    markdown_path: Annotated[Optional[Path], typer.Option(
+    markdown_path: Annotated[Path | None, typer.Option(
         "--markdown", help="Écrire le commentaire de Pull Request.")] = None,
-    html_path: Annotated[Optional[Path], typer.Option("--html", help="Écrire le rapport interactif.")] = None,
-    json_path: Annotated[Optional[Path], typer.Option("--json-out", help="Écrire le rapport JSON détaillé.")] = None,
-    baseline_path: Annotated[Optional[Path], typer.Option(
+    html_path: Annotated[Path | None, typer.Option("--html", help="Écrire le rapport interactif.")] = None,
+    json_path: Annotated[Path | None, typer.Option("--json-out", help="Écrire le rapport JSON détaillé.")] = None,
+    baseline_path: Annotated[Path | None, typer.Option(
         "--baseline", help="Ne bloquer que les alertes absentes de cette baseline.")] = None,
-    write_baseline: Annotated[Optional[Path], typer.Option(
+    write_baseline: Annotated[Path | None, typer.Option(
         "--write-baseline", help="Enregistrer les alertes actuelles et sortir avec le code 0.")] = None,
-    config_path: Annotated[Optional[Path], typer.Option(
+    config_path: Annotated[Path | None, typer.Option(
         "--config", help=f"Configuration (défaut : {CONFIG_NAME} à la racine analysée).")] = None,
     no_config: Annotated[bool, typer.Option("--no-config", help="Ignorer tout fichier de configuration.")] = False,
     strict_pqc: Annotated[bool, typer.Option(
         "--strict-pqc", help="Bloquer aussi les usages vulnérables au quantique.")] = False,
-    min_score: Annotated[Optional[int], typer.Option(
+    min_score: Annotated[int | None, typer.Option(
         "--min-score", min=0, max=100, help="Score d'hygiène minimal.")] = None,
-    exclude: Annotated[Optional[list[str]], typer.Option("--exclude", help="Motif à exclure. Répétable.")] = None,
+    exclude: Annotated[list[str] | None, typer.Option("--exclude", help="Motif à exclure. Répétable.")] = None,
     quiet_ok: Annotated[bool, typer.Option("--hide-ok", help="Masquer les actifs conformes au terminal.")] = False,
     web: Annotated[bool, typer.Option(
         "--serve", help="Ouvrir l'interface web locale. Le chemin indiqué est le seul dossier consultable.")] = False,
@@ -133,9 +133,8 @@ def run(
             cbom_text = cbom.render(result)
     except (ConfigError, baseline_module.BaselineError, ScanError, cbom.CbomValidationError) as error:
         _fail(str(error))
-        return
 
-    if not no_cbom:
+    if not no_cbom and cbom_text is not None:
         _write(cbom_path, cbom_text)
     if sarif_path:
         prefix = sarif_prefix

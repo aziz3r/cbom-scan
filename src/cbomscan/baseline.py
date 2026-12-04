@@ -8,6 +8,7 @@ import json
 import re
 from collections import Counter
 from pathlib import Path
+from typing import Any
 
 from .models import Finding
 
@@ -36,7 +37,7 @@ def fingerprint(finding: Finding) -> str:
     return hashlib.sha256("\x1f".join(parts).encode("utf-8", "replace")).hexdigest()[:32]
 
 
-def build(findings: list[Finding]) -> dict:
+def build(findings: list[Finding]) -> dict[str, Any]:
     counts = Counter(f.fingerprint for f in findings if not f.suppressed)
     return {"tool": "cbom-scan", "format": FORMAT, "fingerprints": dict(sorted(counts.items()))}
 
@@ -46,7 +47,7 @@ def save(findings: list[Finding], path: Path) -> None:
     path.write_text(json.dumps(build(findings), indent=2) + "\n", encoding="utf-8")
 
 
-def load(path: Path) -> Counter:
+def load(path: Path) -> Counter[str]:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
         if data.get("tool") != "cbom-scan" or data.get("format") != FORMAT:
@@ -58,7 +59,7 @@ def load(path: Path) -> Counter:
         raise BaselineError(f"baseline illisible ({path}) : {error}") from error
 
 
-def apply(findings: list[Finding], baseline: Counter) -> None:
+def apply(findings: list[Finding], baseline: Counter[str]) -> None:
     """Marque « existing » au plus autant d'occurrences qu'en contient la baseline."""
     remaining = Counter(baseline)
     for finding in findings:

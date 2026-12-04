@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "cbom-scan"
-version = "1.0.0"
+version = "1.1.0"
 description = "Inventaire cryptographique (CBOM CycloneDX 1.6), préparation post-quantique et contrôle de Pull Request"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -21,7 +21,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8"]
+dev = ["pytest>=8", "hypothesis>=6", "coverage>=7", "ruff>=0.8", "mypy>=1.13", "types-PyYAML"]
 demo = ["argon2-cffi>=23"]
 
 [project.scripts]
@@ -32,3 +32,44 @@ packages = ["src/cbomscan"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["tests"]
+
+[tool.coverage.run]
+branch = true
+source = ["cbomscan"]
+
+[tool.coverage.report]
+fail_under = 90
+show_missing = true
+skip_covered = true
+
+[tool.ruff]
+extend-exclude = ["benchmarks/corpus"]  # données de test : ne jamais les « corriger »
+line-length = 120
+target-version = "py311"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "C4", "SIM", "RUF"]
+ignore = [
+  "RUF001", "RUF002", "RUF003",  # le français accentué est voulu
+  "S101",                        # assert : usage normal dans les tests
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S", "B011", "E501", "RUF012"]
+"benchmarks/*" = ["S", "E501"]
+"scripts/*" = ["S"]
+"examples/vulnerable/*" = ["S"]  # volontairement vulnérable
+"src/cbomscan/analyzers/tls.py" = ["S110"]
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+warn_unreachable = true
+files = ["src/cbomscan"]
+exclude = []
+
+[[tool.mypy.overrides]]
+module = ["tree_sitter_python", "tree_sitter", "cyclonedx.*"]
+ignore_missing_imports = true

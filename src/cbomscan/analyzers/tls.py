@@ -17,6 +17,7 @@ import socket
 import ssl
 import struct
 import subprocess
+from typing import Any
 
 from cryptography import x509
 
@@ -131,7 +132,7 @@ def probe(host: str, port: int, version: int, suites: list[int], timeout: float)
             if kind != 0x16 or length > 18_000:
                 return None  # alerte ou réponse non TLS
             payload = _read_exact(connection, length)
-        except (ConnectionError, socket.timeout):
+        except (TimeoutError, ConnectionError):
             return None
     if len(payload) < 39 or payload[0] != 0x02:
         return None
@@ -158,7 +159,9 @@ def enumerate_suites(host: str, port: int, version: int, timeout: float) -> list
     return accepted
 
 
-def _handshake(host: str, port: int, timeout: float, verify: bool):
+def _handshake(
+    host: str, port: int, timeout: float, verify: bool,
+) -> tuple[str | None, tuple[str, str, int] | None, bytes | None]:
     context = ssl.create_default_context()
     if not verify:
         # Nécessaire pour inventorier un certificat même invalide. La confiance
@@ -167,9 +170,9 @@ def _handshake(host: str, port: int, timeout: float, verify: bool):
         context.check_hostname = False
         # cbom-scan: ignore[CR008] reason="inventaire de certificats invalides, confiance vérifiée ensuite"
         context.verify_mode = ssl.CERT_NONE
-    with socket.create_connection((host, port), timeout=timeout) as raw:
-        with context.wrap_socket(raw, server_hostname=host) as secured:
-            return secured.version(), secured.cipher(), secured.getpeercert(binary_form=True)
+    with (socket.create_connection((host, port), timeout=timeout) as raw,
+          context.wrap_socket(raw, server_hostname=host) as secured):
+        return secured.version(), secured.cipher(), secured.getpeercert(binary_form=True)
 
 
 def negotiated_group(host: str, port: int, timeout: float) -> str | None:
@@ -182,7 +185,9 @@ def negotiated_group(host: str, port: int, timeout: float) -> str | None:
     if ":" not in host and not re.match(r"^[\d.]+$", host):
         command += ["-servername", host]
     try:
-        result = subprocess.run(command, input=b"Q\n", capture_output=True, timeout=timeout + 5)
+        # Binaire résolu par shutil.which ; la cible a été validée par parse_target et ne peut
+        # pas commencer par « - » (voir test_openssl_command_never_receives_an_option_as_host).
+        result = subprocess.run(command, input=b"Q\n", capture_output=True, timeout=timeout + 5)  # noqa: S603
     except (subprocess.TimeoutExpired, OSError):
         return None
     output = result.stdout.decode("utf-8", "replace")
@@ -197,8 +202,9 @@ def negotiated_group(host: str, port: int, timeout: float) -> str | None:
 
 def _group_asset(group: str, location: str) -> Asset:
     upper = group.upper()
-    common = dict(path=location, line=0, kind="protocol", usage="key-establishment",
-                  symbol=f"groupe négocié {group}", source="network", context=f"group:{group}")
+    common: dict[str, Any] = {
+        "path": location, "line": 0, "kind": "protocol", "usage": "key-establishment",
+        "symbol": f"groupe négocié {group}", "source": "network", "context": f"group:{group}"}
     if "MLKEM" in upper:
         if upper == "X25519MLKEM768":
             return Asset(algorithm="X25519MLKEM768", **common)
@@ -207,16 +213,17 @@ def _group_asset(group: str, location: str) -> Asset:
         return Asset(algorithm="X25519", **common)
     if upper == "X448":
         return Asset(algorithm="X448", **common)
-    if upper.startswith("DH"):
+    if upper.startswith(("DH", "FFDHE")):
         return Asset(algorithm="DH", **common)
     return Asset(algorithm="ECDH", **common)
 
 
 def _suite_assets(code: int, location: str) -> list[Asset]:
     name = SUITES[code]
-    common = dict(path=location, line=0, kind="protocol", source="network",
-                  symbol=name, context=f"suite:{name}", extra={"cipher_suite": name})
-    assets = []
+    common: dict[str, Any] = {
+        "path": location, "line": 0, "kind": "protocol", "source": "network",
+        "symbol": name, "context": f"suite:{name}", "extra": {"cipher_suite": name}}
+    assets: list[Asset] = []
     if "RC4" in name:
         assets.append(Asset(algorithm="RC4", usage="encryption", **common))
     elif "3DES" in name:
@@ -234,7 +241,7 @@ def _suite_assets(code: int, location: str) -> list[Asset]:
 
 def _grouped_suite_assets(codes: list[int], location: str) -> list[Asset]:
     """Une alerte par faiblesse, pas une par suite : sinon le score est faussé."""
-    groups: dict[tuple, Asset] = {}
+    groups: dict[tuple[Any, ...], Asset] = {}
     for code in codes:
         for asset in _suite_assets(code, location):
             key = (asset.algorithm, asset.key_size, asset.mode, asset.usage)
@@ -265,7 +272,7 @@ def inspect(target: str, timeout: float = 5.0) -> tuple[list[Asset], list[str], 
     except OSError as error:
         return [], [], [f"{location} injoignable : {error}"]
 
-    def protocol(version: str, **extra) -> Asset:
+    def protocol(version: str, **extra: Any) -> Asset:
         return Asset(algorithm=version, path=location, line=0, kind="protocol", source="network",
                      symbol="version acceptée", context=f"version:{version}", extra=extra)
 
@@ -290,8 +297,8 @@ def inspect(target: str, timeout: float = 5.0) -> tuple[list[Asset], list[str], 
     assets += _grouped_suite_assets(sorted(set(tls12) | legacy_suites), location)
 
     try:
-        version, cipher, der = _handshake(host, port, timeout, verify=False)
-        if version == "TLSv1.3":
+        negotiated, cipher, der = _handshake(host, port, timeout, verify=False)
+        if negotiated == "TLSv1.3" and cipher is not None:
             assets.append(protocol("TLSv1.3", accepted_suites=[cipher[0]]))
             notes.append(f"{location} : TLS 1.3, suite négociée {cipher[0]} (suites 1.3 non énumérées)")
         if der:

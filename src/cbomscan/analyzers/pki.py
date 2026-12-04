@@ -8,14 +8,36 @@ from __future__ import annotations
 
 import datetime as dt
 import re
+import warnings
+from typing import Any
 
 from cryptography import x509
-from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import (
-    dsa, ec, ed448, ed25519, rsa, x448, x25519,
+    dsa,
+    ec,
+    ed448,
+    ed25519,
+    rsa,
+    x448,
+    x25519,
 )
 
 from ..models import Asset
+
+# La bibliothèque avertit à la lecture de formats anciens (DSA, FFDH, numéros de série
+# négatifs, noms d'attributs hors norme). Ce sont précisément les objets qu'un
+# inventaire doit lire : ces messages précis sont du bruit, les autres restent visibles.
+_NOISY_WARNINGS = (r"Diffie-Hellman over finite fields", r"SSH DSA keys", r"Parsed a serial number",
+                   r"Attribute's length must be")
+
+
+def silence_known_library_warnings() -> None:
+    for message in _NOISY_WARNINGS:
+        warnings.filterwarnings("ignore", message=f".*{message}.*")
+
+
+silence_known_library_warnings()
 
 PKI_SUFFIXES = {".pem", ".crt", ".cer", ".der", ".key", ".pub", ".p12", ".pfx"}
 EXPIRY_WARNING_DAYS = 30
@@ -29,7 +51,7 @@ _SIG_HASHES = {"md5": "MD5", "sha1": "SHA-1", "sha224": "SHA-224", "sha256": "SH
                "sha384": "SHA-384", "sha512": "SHA-512"}
 
 
-def describe_key(key) -> dict:
+def describe_key(key: Any) -> dict[str, Any]:
     """Algorithme, taille et courbe d'une clé (publique ou privée)."""
     name = type(key).__name__
     if isinstance(key, (rsa.RSAPublicKey, rsa.RSAPrivateKey)):
@@ -61,7 +83,7 @@ def certificate_assets(
     certificate: x509.Certificate, path: str, line: int, source: str = "file",
     now: dt.datetime | None = None,
 ) -> tuple[list[Asset], list[str]]:
-    now = now or dt.datetime.now(dt.timezone.utc)
+    now = now or dt.datetime.now(dt.UTC)
     notes: list[str] = []
     try:
         info = describe_key(certificate.public_key())
@@ -118,16 +140,14 @@ def certificate_assets(
     return assets, notes
 
 
-def certificate_hash():
-    from cryptography.hazmat.primitives import hashes
-
+def certificate_hash() -> hashes.SHA256:
     return hashes.SHA256()
 
 
 def _private_key_asset(path: str, line: int, label: str, block: bytes) -> Asset:
     flags = {"private-key"}
-    extra: dict = {"format": label}
-    info: dict = {"algorithm": "unknown"}
+    extra: dict[str, Any] = {"format": label}
+    info: dict[str, Any] = {"algorithm": "unknown"}
     encrypted = b"ENCRYPTED" in block.split(b"\n", 3)[0] or b"Proc-Type: 4,ENCRYPTED" in block
     if not encrypted:
         loader = (

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from typing import Any
 from urllib.parse import quote
 
 from .. import __version__
@@ -23,7 +24,7 @@ def _level(finding: Finding) -> str:
 
 def render(result: ScanResult, prefix: str = "") -> str:
     """`prefix` : chemin du dossier analysé par rapport à la racine du dépôt."""
-    rules: dict[str, dict] = {}
+    rules: dict[str, dict[str, Any]] = {}
     results = []
     for finding in result.findings:
         if finding.severity in {Severity.OK, Severity.INFO} or finding.asset.source == "network":
