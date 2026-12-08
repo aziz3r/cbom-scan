@@ -83,7 +83,7 @@ def save(path: Path, entries: list[Entry]) -> None:
                                              allow_unicode=True), encoding="utf-8")
 
 
-# ── lecture du code ─────────────────────────────────────────────────────────
+# Lecture du code
 def functions(tree: ast.AST, prefix: str = "") -> Iterator[tuple[str, ast.FunctionDef | ast.AsyncFunctionDef]]:
     """(nom qualifié, nœud) de chaque fonction et méthode."""
     for node in ast.iter_child_nodes(tree):
@@ -146,7 +146,7 @@ def find(content: str, path: str, entries: list[Entry], unresolved: set[int]) ->
     return found
 
 
-# ── apprentissage ───────────────────────────────────────────────────────────
+# Apprentissage
 def learn(target: Path, observations: list[tuple[Asset, dict[str, Any]]], entries: list[Entry],
           today: dt.date) -> list[Entry]:
     """Nouvelles entrées tirées d'observations que la lecture du code n'explique pas."""

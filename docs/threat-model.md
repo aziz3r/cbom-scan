@@ -2,8 +2,8 @@
 
 ## Ce que protège l'outil
 
-Il aide une équipe **de bonne foi** à voir sa cryptographie et à éviter
-d'introduire par inadvertance un usage interdit. Ce **n'est pas** une barrière
+Il aide une équipe de bonne foi à voir sa cryptographie et à éviter
+d'introduire par inadvertance un usage interdit. Ce n'est pas une barrière
 contre un développeur malveillant : une analyse statique se contourne.
 
 ## Garanties visées (et testées)
@@ -33,12 +33,12 @@ d'autres peuvent exister.
 
 | Menace | Conséquence | Mesure à prendre |
 |---|---|---|
-| Cryptographie construite à l'exécution | Résolue quand les noms sont constants (`getattr`, `importlib`, `exec`, dictionnaire, `self.x`) ; sinon déclarée en **zone aveugle** pour les cas reconnus, ou non détectée (fonction renvoyée par une fonction, élément de liste, boucle, injection de dépendances) | Relire les zones aveugles ; analyse dynamique |
+| Cryptographie construite à l'exécution | Résolue quand les noms sont constants (`getattr`, `importlib`, `exec`, dictionnaire, `self.x`) ; sinon déclarée en zone aveugle pour les cas reconnus, ou non détectée (fonction renvoyée par une fonction, élément de liste, boucle, injection de dépendances) | Relire les zones aveugles ; analyse dynamique |
 | Bibliothèque cryptographique non prise en charge | Ses appels ne sont pas vus ; l'import est signalé en zone aveugle pour les bibliothèques de la liste | Relecture ; ajouter un gestionnaire |
 | La PR modifie le workflow lui-même | Contrôle supprimé ou neutralisé | Protection de branche, `CODEOWNERS` sur `.github/`, workflow imposé par l'organisation |
 | Exception en ligne abusive | Alerte masquée | Les exceptions actives sont listées dans le commentaire de PR ; les relire |
 | Fichier de plus de 5 Mo, dépendances non suivies par Git | Non analysé | Tout est listé ; limite réglable |
-| Fichier avec erreur de syntaxe | Analyse partielle | Signalé dans la couverture ; **ne bloque pas** |
+| Fichier avec erreur de syntaxe | Analyse partielle | Signalé dans la couverture ; ne bloque pas |
 | Fichier renommé ou ligne signalée modifiée | La dette existante réapparaît comme nouvelle | Choix prudent assumé |
 | Fichier conçu pour épuiser les ressources | CI lente ou en échec (jamais validée) | `timeout-minutes` sur le job |
 | Dépendances de l'action compromises | Exécution de code dans la CI | Épingler les actions par SHA, verrouiller les dépendances Python (non fait ici) |
@@ -50,16 +50,16 @@ d'autres peuvent exister.
 isolation. Ne les utilisez pas sur du code non fiable, et jamais dans une CI qui dispose
 de secrets pour une PR de fork. L'action GitHub ne les utilise jamais.
 
-**La préparation de l'image a accès au réseau** et lance le code d'installation des
+La préparation de l'image a accès au réseau et lance le code d'installation des
 dépendances déclarées par le projet, y compris celles d'une Pull Request. Elle se fait
 dans un conteneur de construction, sans les secrets de la machine, mais ce code peut
 joindre le réseau. Pour un code inconnu, utilisez `--static-only`.
 
-Le conteneur limite les dégâts mais **n'est pas une frontière parfaite** : un conteneur
+Le conteneur limite les dégâts mais n'est pas une frontière parfaite : un conteneur
 partage le noyau de son hôte, et l'image choisie doit être digne de confiance.
 
-Pour les lignes non testées, des **fonctions du projet sont appelées avec des valeurs
-inventées**, dans le même conteneur. Cela peut déclencher des actions que les tests
+Pour les lignes non testées, des fonctions du projet sont appelées avec des valeurs
+inventées, dans le même conteneur. Cela peut déclencher des actions que les tests
 évitent (suppression de fichiers de la copie, boucles) : c'est la raison pour laquelle
 ces appels n'ont jamais lieu avec `--no-sandbox`. `--no-explore` les désactive.
 
@@ -74,7 +74,7 @@ crochets ou les contourner. L'observation n'est pas une preuve.
 
 Pour une PR venant d'un fork, le jeton est en lecture seule : le commentaire
 échoue sans bloquer l'analyse, et le rapport reste disponible dans le résumé du
-job et les artefacts. **N'utilisez pas `pull_request_target`** pour contourner
+job et les artefacts. N'utilisez pas `pull_request_target` pour contourner
 cette limite en récupérant le code de la PR.
 
 ## Périmètre non couvert
@@ -102,15 +102,15 @@ cette limite en récupérant le code de la PR.
 
 ## Le verdict « validé »
 
-**Aucun analyseur ne peut prouver qu'un projet est sûr.** L'outil distingue donc :
+Aucun analyseur ne peut prouver qu'un projet est sûr. L'outil distingue donc :
 
 | Verdict | Sens |
 |---|---|
 | Bloqué | une règle est enfreinte |
 | Validé avec réserves | aucune violation dans ce qui a été lu, mais des zones n'ont pas été vues (listées) |
-| Validé | aucune violation dans ce qui a été analysé, et aucun manque **connu** |
+| Validé | aucune violation dans ce qui a été analysé, et aucun manque connu |
 
 « Validé » ne couvre que les API reconnues : un manque que l'outil ignore ne peut
 pas apparaître. `--fail-on-incomplete` bloque aussi sur les réserves.
 
-Un CBOM propre **ne prouve aucune conformité** (ANSSI, NIST ou autre).
+Un CBOM propre ne prouve aucune conformité (ANSSI, NIST ou autre).

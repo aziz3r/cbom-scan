@@ -248,7 +248,7 @@ class _Run:
         arguments = node.child_by_field_name("arguments")
         return [a for a in arguments.named_children if "comment" not in a.type] if arguments is not None else []
 
-    # ── méthodes locales qui reçoivent le nom de l'algorithme ─────────────
+    # Méthodes locales qui reçoivent le nom de l'algorithme
     def find_wrappers(self) -> dict[tuple[str, int], tuple[int, str]]:
         """`getDigest(String a) { … MessageDigest.getInstance(a) … }` : l'algorithme est chez l'appelant.
 
@@ -309,7 +309,7 @@ class _Run:
         if isinstance(self.t.value(args[position]), str):
             self.get_instance(node, cls, [args[position]])
 
-    # ── index par méthode, construit une seule fois ───────────────────────
+    # Index par méthode, construit une seule fois
     def method_scope(self, node: Node) -> Node:
         current: Node = node
         while current.type not in {"method_declaration", "constructor_declaration", "program"}:
@@ -359,7 +359,7 @@ class _Run:
         calls = self.method_index(self.method_scope(node)).calls.get(f"{target}.{method}", [])
         return _first_after(calls, node)
 
-    # ── appels statiques ──────────────────────────────────────────────────
+    # Appels statiques
     def on_invocation(self, node: Node) -> None:
         name = text(node.child_by_field_name("name"))
         owner = node.child_by_field_name("object")
@@ -525,7 +525,7 @@ class _Run:
         self.out.emit(node, algorithm, key_size=bits, curve=curve, usage=usage, symbol=symbol, flags=flags,
                       confidence="low" if flags else "high")
 
-    # ── constructions et configuration ────────────────────────────────────
+    # Constructions et configuration
     def on_creation(self, node: Node) -> None:
         cls = self.t.class_name(node.child_by_field_name("type"))
         if cls == "Random":

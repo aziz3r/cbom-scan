@@ -106,7 +106,7 @@ class Resolver:
         self.fixtures: dict[str, Node] = {}  # fixture pytest -> annotation de retour
         self._collect(root, self.module)
 
-    # ── construction des portées ──────────────────────────────────────────
+    # Construction des portées
     def _collect(self, root: Node, scope: Scope) -> None:
         stack: list[tuple[Node, Scope, int]] = [(c, scope, 1) for c in reversed(root.named_children)]
         while stack:
@@ -230,7 +230,7 @@ class Resolver:
             for child in node.named_children:
                 self._bind_targets(child, scope)
 
-    # ── interrogation ─────────────────────────────────────────────────────
+    # Interrogation
     def parent(self, node: Node) -> Node | None:
         """Parent en O(1) (Tree-sitter le recalcule depuis la racine à chaque appel)."""
         found = self._parents.get(node.id)
@@ -429,7 +429,7 @@ class Resolver:
             return self.project_constant(fqn) if fqn else UNKNOWN
         return UNKNOWN
 
-    # ── à travers les fichiers ────────────────────────────────────────────
+    # À travers les fichiers
     def _relative_base(self, module_node: Node | None) -> str | None:
         """`from ..a import b` -> « @paquet.a », seulement si le projet est connu."""
         if module_node is None or self.project is None:

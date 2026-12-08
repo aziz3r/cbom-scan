@@ -96,7 +96,7 @@ def main() -> None:
         "volontairement des algorithmes anciens, avec des clés d'essai dans leurs dépôts. Flask et Django sont des",
         "projets applicatifs : leurs quelques alertes sont plus représentatives d'un usage courant.",
         "La colonne « Hors tests » écarte les chemins contenant « test ».", "",
-        "Ces mesures décrivent la vitesse et le volume, **pas la qualité** : voir `REVIEW.md` pour la précision et le rappel.", "",
+        "Ces mesures décrivent la vitesse et le volume, pas la qualité : voir `REVIEW.md` pour la précision et le rappel.", "",
     ])
     arguments.output.write_text(report, encoding="utf-8")
     print(report)

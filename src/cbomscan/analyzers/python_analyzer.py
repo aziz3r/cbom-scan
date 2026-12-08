@@ -241,7 +241,7 @@ class _Run:
                 return
             yield current
 
-    # ── utilitaires ───────────────────────────────────────────────────────
+    # Utilitaires
     def emit(self, node: Node, algorithm: str, **kwargs: Any) -> Asset:
         row = node.start_point[0]
         context = " ".join(self.lines[row].split()) if row < len(self.lines) else ""
@@ -390,7 +390,7 @@ class _Run:
             return HASHES.get(last.lower())
         return None
 
-    # ── parcours ──────────────────────────────────────────────────────────
+    # Parcours
     def visit(self) -> None:
         # Sans ces bibliothèques, aucun nom du fichier ne peut désigner ce qu'on y chercherait.
         tls = self.r.imports_anything_from("ssl", "OpenSSL")
@@ -559,7 +559,7 @@ class _Run:
                 return
             self.emit(node, LEGACY_TLS[fqn.removeprefix("ssl.")], kind="protocol", symbol=fqn)
 
-    # ── table de répartition ──────────────────────────────────────────────
+    # Table de répartition
     def _build_handlers(self) -> list[tuple[Callable[[str], bool], Callable[[Call], None]]]:
         def exact(*names: str) -> Callable[[str], bool]:
             return lambda f: f in names
@@ -611,7 +611,7 @@ class _Run:
 
         return handler
 
-    # ── hachage, MAC, KDF ─────────────────────────────────────────────────
+    # Hachage, mac, kdf
     def h_hash(self, call: Call) -> None:
         name = HASHES.get(call.fqn.rsplit(".", 1)[-1].lower())
         if name:
@@ -740,7 +740,7 @@ class _Run:
             self.emit(call.node, "HKDF", usage="kdf", symbol=call.fqn,
                       extra={"hash": digest or "inconnu"})
 
-    # ── chiffrement symétrique ────────────────────────────────────────────
+    # Chiffrement symétrique
     def _pyca_algorithm_info(self, node: Node | None) -> tuple[str, int | None] | None:
         node = self.r.follow(node)
         if node is None or node.type != "call":
@@ -828,7 +828,7 @@ class _Run:
         if call.fqn.endswith("Fernet"):
             self.emit(call.node, "Fernet", usage="encryption", symbol=call.fqn)
 
-    # ── asymétrique pyca ──────────────────────────────────────────────────
+    # Asymétrique pyca
     def _curve(self, node: Node | None) -> tuple[str | None, int | None]:
         node = self.r.follow(node)
         if node is None:
@@ -936,7 +936,7 @@ class _Run:
             current = self.up(current)
         return False
 
-    # ── PyCryptodome ──────────────────────────────────────────────────────
+    # PyCryptodome
     def h_dome_hash(self, call: Call) -> None:
         parts = call.fqn.removeprefix("Crypto.Hash.").split(".")
         if len(parts) != 2 or parts[1] not in ({"new", "HMAC"} if parts[0] == "HMAC" else {"new"}):
@@ -999,7 +999,7 @@ class _Run:
             else:
                 self.emit(call.node, "EC", curve=curve, key_size=bits, symbol=call.fqn, confidence="medium")
 
-    # ── JWT ───────────────────────────────────────────────────────────────
+    # JWT
     def _jwt_algorithm(self, call: Call, name: str, operation: str) -> None:
         upper = name.upper()
         if upper == "NONE":
@@ -1053,7 +1053,7 @@ class _Run:
             self.emit(call.node, "unknown", usage="signature", symbol=call.fqn, confidence="low",
                       flags={"unresolved"})
 
-    # ── TLS, HTTP, aléa ───────────────────────────────────────────────────
+    # TLS, HTTP, aléa
     def h_unverified_context(self, call: Call) -> None:
         self.emit(call.node, "TLS-unverified", kind="config", symbol=call.fqn)
 
@@ -1076,7 +1076,7 @@ class _Run:
         if any(SECRET_RE.search(n) for n in self.context_names(call.node) if n):
             self.emit(call.node, "insecure-random", usage="random", symbol=call.fqn, confidence="medium")
 
-    # ── schémas hybrides ──────────────────────────────────────────────────
+    # Schémas hybrides
     def mark_hybrids(self) -> None:
         """Un composant classique associé à un composant PQC dans la même fonction.
 

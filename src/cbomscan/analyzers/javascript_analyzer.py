@@ -120,7 +120,7 @@ class _Tree(SourceTree):
         relative, _, member = fqn[1:].partition("|.")
         return self.project.js_facts(relative), member
 
-    # ── déclarations ──────────────────────────────────────────────────────
+    # Déclarations
     def declare(self, node: Node, scope: Scope, inner: Scope) -> None:
         kind = node.type
         if kind == "import_statement":
@@ -229,7 +229,7 @@ class _Tree(SourceTree):
             elif value is not None:
                 scope.bind(local, Binding("member", key, value))
 
-    # ── interrogation ─────────────────────────────────────────────────────
+    # Interrogation
     def unwrap(self, node: Node | None) -> Node | None:
         while node is not None and node.type in _WRAPPERS and node.named_children:
             node = node.named_children[0]
@@ -379,7 +379,7 @@ class _Run:
             if any(module == lib or (lib.endswith("/") and module.startswith(lib)) for lib in UNSUPPORTED_LIBRARIES):
                 self.out.blind(None, f"bibliothèque non analysée : {module}")
 
-    # ── configuration TLS ─────────────────────────────────────────────────
+    # Configuration tls
     def on_pair(self, node: Node) -> None:
         key = text(node.child_by_field_name("key")).strip("\"'")
         value = node.child_by_field_name("value")
@@ -397,7 +397,7 @@ class _Run:
         if self.t.value(right) in {"0", 0}:
             self.out.emit(node, "TLS-unverified", kind="config", symbol="NODE_TLS_REJECT_UNAUTHORIZED=0")
 
-    # ── appels ────────────────────────────────────────────────────────────
+    # Appels
     def on_call(self, node: Node) -> None:
         function = node.child_by_field_name("function")
         arguments = node.child_by_field_name("arguments")
@@ -593,7 +593,7 @@ class _Run:
         else:
             self.out.unresolved(node, symbol)
 
-    # ── Web Crypto ────────────────────────────────────────────────────────
+    # Web Crypto
     def web_crypto(self, node: Node, operation: str, args: list[Node]) -> None:
         positions = {"digest": 0, "generateKey": 0, "importKey": 2, "deriveBits": 0, "deriveKey": 0}
         if operation not in positions or positions[operation] >= len(args):
@@ -644,7 +644,7 @@ class _Run:
             usage = "signature" if "DSA" in upper else "key-establishment"
             self.out.emit(node, upper, usage=usage, symbol=symbol)
 
-    # ── bibliothèques ─────────────────────────────────────────────────────
+    # Bibliothèques
     def json_web_token(self, node: Node, name: str, args: list[Node]) -> None:
         symbol = f"jsonwebtoken.{name}"
         options = args[2] if len(args) > 2 else None

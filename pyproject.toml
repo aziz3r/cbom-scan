@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "cbom-scan"
-version = "1.3.0"
+version = "1.4.0"
 description = "Inventaire cryptographique (CBOM CycloneDX 1.6) de projets Python, JavaScript, TypeScript et Java, préparation post-quantique et contrôle de Pull Request"
 readme = "README.md"
 requires-python = ">=3.11"

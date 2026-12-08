@@ -2,7 +2,7 @@
 
 ## Signaler une vulnérabilité
 
-Merci de **ne pas ouvrir d'issue publique**. Utilisez le signalement privé de GitHub
+Merci de ne pas ouvrir d'issue publique. Utilisez le signalement privé de GitHub
 (onglet *Security* → *Report a vulnerability*) du dépôt `aziz3r/cbom-scan`.
 
 Précisez la version, l'entrée qui pose problème (un fichier analysé, une requête à
@@ -22,7 +22,7 @@ l'interface locale…) et l'effet constaté.
 
 ## Ce qui n'en est pas une
 
-Une cryptographie non détectée est un défaut de **rappel**, pas une faille : voir le
+Une cryptographie non détectée est un défaut de rappel, pas une faille : voir le
 [modèle de menace](docs/threat-model.md), qui liste les limites connues.
 
 Les mesures de protection existantes sont décrites dans ce même document et testées

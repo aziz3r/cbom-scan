@@ -238,7 +238,7 @@ def test_verdict_of_each_recognised_api(analyze, label, code, expected):
 
 # Règles qui ne peuvent venir que de fichiers (certificats, clés) ou du réseau.
 FILE_OR_NETWORK_ONLY = {"CR014", "CR015", "CR016", "IN003"}
-TEXT_SEARCH_ONLY = {"GN001", "GN002", "GN003", "GN004",  # test_generic, explore, learned, phase4
+TEXT_SEARCH_ONLY = {"GN001", "GN002", "GN003", "GN004",  # couvertes par leurs fichiers de test dédiés
                     "CR018", "CR019", "RV009"}
 
 

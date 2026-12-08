@@ -48,7 +48,7 @@ class Stub:
         return None
 
 
-# ── lecture du code ─────────────────────────────────────────────────────────
+# Lecture du code
 def definitions(body):
     """Instructions du module, y compris celles rangées dans un « if » ou un « try »."""
     for node in body:
@@ -189,7 +189,7 @@ def mapping(rng, keys, values, expected):
     return made if rng.random() < 0.7 else json.dumps(made)
 
 
-# ── génération ──────────────────────────────────────────────────────────────
+# Génération
 def pool(parameter, values):
     candidates = values + BASIC
     if parameter.default is not inspect.Parameter.empty:
@@ -246,7 +246,7 @@ def module_name(path):
     return ".".join(parts)
 
 
-# ── exécution d'une fonction ────────────────────────────────────────────────
+# Exécution d'une fonction
 def explore(path, lines):
     root = os.getcwd()
     file = os.path.realpath(os.path.join(root, path))

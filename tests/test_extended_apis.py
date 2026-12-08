@@ -1,4 +1,4 @@
-"""Oublis trouvés en comparant avec CBOMkit (benchmarks/REVIEW.md, section 11)."""
+"""Clés reconstruites, enveloppe de clé et méthodes Java intermédiaires."""
 
 import time
 

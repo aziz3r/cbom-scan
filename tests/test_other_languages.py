@@ -253,7 +253,7 @@ JAVA += [
      [], 1),
 ]
 
-# ── Motifs trouvés sur du code réel (crypto-js, commons-codec, jjwt) ─────────
+# Motifs trouvés sur du code réel (crypto-js, commons-codec, jjwt)
 JAVASCRIPT += [
     ("CryptoJS global avec alias", "x.js",
      "YUI.add('t', function (Y) { var C = CryptoJS; C.SHA1('a'); C.TripleDES.encrypt(m, k, { mode: C.mode.ECB }); });",
@@ -296,7 +296,7 @@ def test_verdict(label, path, code, expected, blind):
         assert analysis.assets == []
 
 
-# ── Robustesse : mêmes exigences que pour Python ─────────────────────────────
+# Robustesse : mêmes exigences que pour Python
 from hypothesis import HealthCheck, given, settings  # noqa: E402
 from hypothesis import strategies as st  # noqa: E402
 

@@ -15,7 +15,7 @@
 
 version: "1.4"
 rules:
-  # ── Recherche textuelle (langages sans analyseur) ────────────────────────
+  # Recherche textuelle (langages sans analyseur)
   # En tête : un nom repéré dans du texte ne doit jamais bloquer.
   - id: GN001
     title: Nom d'algorithme risqué repéré par recherche textuelle
@@ -49,7 +49,7 @@ rules:
     recommendation: "Indice seulement : vérifier la bibliothèque ou le code source correspondant."
     reference: "Limite de l'outil"
 
-  # ── Contextes qui neutralisent une alerte ────────────────────────────────
+  # Contextes qui neutralisent une alerte
   - id: IN001
     title: Hachage déclaré hors usage de sécurité
     severity: info
@@ -58,7 +58,7 @@ rules:
     recommendation: "Déclaré avec usedforsecurity=False. Vérifier que le résultat ne protège rien."
     reference: "Documentation Python, module hashlib"
 
-  # ── Contrôles désactivés ─────────────────────────────────────────────────
+  # Contrôles désactivés
   - id: CR008
     title: Vérification du certificat TLS désactivée
     severity: critical
@@ -107,7 +107,7 @@ rules:
     recommendation: "La sortir du code (coffre à secrets, variable d'environnement), puis la renouveler."
     reference: "CWE-321 ; CWE-798"
 
-  # ── Protocoles ───────────────────────────────────────────────────────────
+  # Protocoles
   - id: CR007
     title: Version de protocole obsolète
     severity: critical
@@ -116,7 +116,7 @@ rules:
     recommendation: "Exiger TLS 1.2 au minimum et préférer TLS 1.3."
     reference: "RFC 8996 ; RFC 7568 ; RFC 6176"
 
-  # ── Mots de passe ────────────────────────────────────────────────────────
+  # Mots de passe
   - id: CR010
     title: Mot de passe haché avec une fonction rapide
     severity: critical
@@ -149,7 +149,7 @@ rules:
     recommendation: "La valeur vient d'une expression non résolue : la contrôler manuellement."
     reference: "Limite de l'analyse statique"
 
-  # ── Hachages ─────────────────────────────────────────────────────────────
+  # Hachages
   - id: RV006
     title: SHA-1 utilisé dans un remplissage OAEP/MGF1
     severity: review
@@ -205,7 +205,7 @@ rules:
     recommendation: "Pas cassé de la même façon que le hachage seul, mais à remplacer par HMAC-SHA-256."
     reference: "RFC 6151 ; NIST SP 800-131A"
 
-  # ── Chiffrement symétrique ───────────────────────────────────────────────
+  # Chiffrement symétrique
   - id: CR003
     title: Chiffrement obsolète
     severity: critical
@@ -238,7 +238,7 @@ rules:
     recommendation: "Vérifier qu'un MAC protège le chiffré, sinon passer à AES-256-GCM."
     reference: "NIST SP 800-38A ; CWE-353"
 
-  # ── Clés publiques ───────────────────────────────────────────────────────
+  # Clés publiques
   - id: CR005
     title: Taille de clé insuffisante
     severity: critical
@@ -259,7 +259,7 @@ rules:
     recommendation: "Utiliser P-256 au minimum en transition, puis un mécanisme post-quantique."
     reference: "NIST SP 800-131A"
 
-  # ── Certificats et clés ──────────────────────────────────────────────────
+  # Certificats et clés
   - id: CR016
     title: Clé privée présente dans le dépôt
     severity: high
@@ -308,7 +308,7 @@ rules:
     recommendation: "L'algorithme ou sa taille vient d'une expression non résolue : vérifier manuellement."
     reference: "Limite de l'analyse statique"
 
-  # ── Hybride et exposition quantique ──────────────────────────────────────
+  # Hybride et exposition quantique
   - id: PQ004
     title: Composant classique d'un schéma hybride
     severity: ok
@@ -341,7 +341,7 @@ rules:
     recommendation: "Identifier l'usage : ML-KEM pour établir une clé, ML-DSA ou SLH-DSA pour signer."
     reference: "NIST FIPS 203, 204 et 205"
 
-  # ── Observations ─────────────────────────────────────────────────────────
+  # Observations
   - id: RV005
     title: Taille de clé AES non déterminée
     severity: review

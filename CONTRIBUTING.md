@@ -30,17 +30,17 @@ La couverture doit rester d'au moins 90 %.
 
 ## Règles de conception
 
-1. **Les analyseurs rapportent des faits, ils ne jugent pas.** Une gravité se décide
+1. Les analyseurs rapportent des faits, ils ne jugent pas. Une gravité se décide
    dans `rules.yaml`, jamais dans le code d'analyse.
-2. **Un paramètre non résolu n'est jamais déclaré conforme.** En cas de doute : « à vérifier ».
-3. **Aucun octet d'une clé privée ne sort d'un analyseur.**
-4. **Une analyse impossible n'est jamais une réussite** (code de sortie 2).
-5. **Tout texte venant du projet analysé est échappé** dans chaque rapport.
+2. Un paramètre non résolu n'est jamais déclaré conforme. En cas de doute : « à vérifier ».
+3. Aucun octet d'une clé privée ne sort d'un analyseur.
+4. Une analyse impossible n'est jamais une réussite (code de sortie 2).
+5. Tout texte venant du projet analysé est échappé dans chaque rapport.
 
 ## Ajouter la reconnaissance d'une API
 
 1. Ajoutez un gestionnaire dans `analyzers/python_analyzer.py`.
-2. Ajoutez une entrée dans `tests/test_api_verdicts.py` : le verdict est **figé**, donc
+2. Ajoutez une entrée dans `tests/test_api_verdicts.py` : le verdict est figé, donc
    relisez-le avant de l'écrire. Ajoutez aussi un cas piège (un nom qui ressemble).
 3. Si l'API est difficile à écrire de plusieurs façons, ajoutez-la à `CASES` dans
    `tests/test_metamorphic.py` : huit écritures du même appel doivent donner le même verdict.
@@ -60,7 +60,7 @@ correspond l'emporte), puis :
 ## Données de test
 
 `benchmarks/corpus/` est volontairement écrit avec des cas piégeux, dont des cas que
-l'outil ne sait pas détecter. **Ne le « corrigez » pas** avec un formateur ou un lint.
+l'outil ne sait pas détecter. Ne le « corrigez » pas avec un formateur ou un lint.
 
 ## Tests de propriétés
 
@@ -72,4 +72,4 @@ CBOM_FUZZ_EXAMPLES=5000 .venv/bin/pytest tests/test_properties.py -q
 
 ## Commits
 
-Une ligne de résumé à l'impératif, puis un corps qui explique **pourquoi**.
+Une ligne de résumé à l'impératif, puis un corps qui explique pourquoi.

@@ -17,14 +17,14 @@ Aucune configuration. Tous les CBOM ont passé la validation du schéma CycloneD
 
 ## Règles les plus fréquentes
 
-- **python-jose** : RV004 (47), CR016 (8), PQ002 (5), RV005 (4), PQ003 (2)
-- **pyjwt** : PQ002 (16), CR016 (11), CR009 (8), RV004 (7), PQ003 (6)
-- **paramiko** : CR016 (22), PQ001 (8), RV008 (6), CR005 (5), PQ003 (5)
-- **pycryptodome** : RV005 (626), CR016 (237), RV002 (145), PQ003 (121), RV004 (43)
-- **cryptography** : CR016 (566), PQ002 (545), PQ003 (147), CR014 (97), CR002 (94)
-- **pyopenssl** : PQ003 (14), CR005 (7), CR016 (5), CR007 (2), RV004 (2)
-- **flask** : CR002 (1)
-- **django** : IN001 (11), CR002 (6), RV004 (4), CR010 (1), CR001 (1)
+- python-jose : RV004 (47), CR016 (8), PQ002 (5), RV005 (4), PQ003 (2)
+- pyjwt : PQ002 (16), CR016 (11), CR009 (8), RV004 (7), PQ003 (6)
+- paramiko : CR016 (22), PQ001 (8), RV008 (6), CR005 (5), PQ003 (5)
+- pycryptodome : RV005 (626), CR016 (237), RV002 (145), PQ003 (121), RV004 (43)
+- cryptography : CR016 (566), PQ002 (545), PQ003 (147), CR014 (97), CR002 (94)
+- pyopenssl : PQ003 (14), CR005 (7), CR016 (5), CR007 (2), RV004 (2)
+- flask : CR002 (1)
+- django : IN001 (11), CR002 (6), RV004 (4), CR010 (1), CR001 (1)
 
 ## Lecture
 
@@ -34,4 +34,4 @@ volontairement des algorithmes anciens, avec des clés d'essai dans leurs dépô
 projets applicatifs : leurs quelques alertes sont plus représentatives d'un usage courant.
 La colonne « Hors tests » écarte les chemins contenant « test ».
 
-Ces mesures décrivent la vitesse et le volume, **pas la qualité** : voir `REVIEW.md` pour la précision et le rappel.
+Ces mesures décrivent la vitesse et le volume, pas la qualité : voir `REVIEW.md` pour la précision et le rappel.
