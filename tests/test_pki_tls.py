@@ -11,7 +11,6 @@ from cbomscan.analyzers import tls
 from cbomscan.reporters import cbom, html, markdown, sarif
 from cbomscan.reporters.common import result_dict
 from cbomscan.scanner import scan
-
 from conftest import make_certificate, pem_certificate, pem_private_key
 
 

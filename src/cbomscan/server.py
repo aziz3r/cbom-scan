@@ -19,15 +19,17 @@ import hmac
 import json
 import secrets
 import shlex
+from collections.abc import Callable
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlsplit
+from typing import Any
+from urllib.parse import SplitResult, parse_qs, urlsplit
 
 from .config import CONFIG_NAME, Config, ConfigError, load_config
+from .models import Coverage
 from .reporters import cbom, html, sarif
 from .scanner import SKIPPED_DIRS, ScanError, iter_files, scan
-from .models import Coverage
 
 HOST = "127.0.0.1"
 MAX_BODY = 10_000
@@ -57,7 +59,7 @@ def resolve_inside(root: Path, relative: str) -> Path:
     return candidate
 
 
-def list_directory(root: Path, relative: str) -> dict:
+def list_directory(root: Path, relative: str) -> dict[str, Any]:
     directory = resolve_inside(root, relative)
     if not directory.is_dir():
         raise RequestError(HTTPStatus.BAD_REQUEST, "ce chemin n'est pas un dossier")
@@ -74,7 +76,7 @@ def list_directory(root: Path, relative: str) -> dict:
             "truncated": len(names) > MAX_ENTRIES}
 
 
-def run_scan(root: Path, relative: str, strict_pqc: bool) -> dict:
+def run_scan(root: Path, relative: str, strict_pqc: bool) -> dict[str, Any]:
     target = resolve_inside(root, relative)
     try:
         config = Config()
@@ -117,7 +119,7 @@ class Handler(BaseHTTPRequestHandler):
     sys_version = ""
     timeout = 30
 
-    def log_message(self, format, *args):  # pas de chemins personnels dans les journaux
+    def log_message(self, format: str, *args: Any) -> None:  # pas de chemins personnels dans les journaux
         pass
 
     def _send(self, status: HTTPStatus, body: bytes, content_type: str) -> None:
@@ -133,7 +135,7 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def _json(self, status: HTTPStatus, data: dict) -> None:
+    def _json(self, status: HTTPStatus, data: dict[str, Any]) -> None:
         self._send(status, json.dumps(data).encode(), "application/json")
 
     def _check_host(self) -> None:
@@ -148,7 +150,7 @@ class Handler(BaseHTTPRequestHandler):
         if origin is not None and origin.removeprefix("http://") not in self.server.allowed_hosts:
             raise RequestError(HTTPStatus.FORBIDDEN, "origine refusée")
 
-    def _handle(self, action) -> None:
+    def _handle(self, action: Callable[[SplitResult], None]) -> None:
         try:
             self._check_host()
             action(urlsplit(self.path))
@@ -164,7 +166,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         self._handle(self._post)
 
-    def _get(self, url) -> None:
+    def _get(self, url: SplitResult) -> None:
         if url.path == "/":
             page = html.render([], server={"token": self.server.token,
                                            "root": self.server.root.name or "/"})
@@ -176,7 +178,7 @@ class Handler(BaseHTTPRequestHandler):
         else:
             raise RequestError(HTTPStatus.NOT_FOUND, "page inconnue")
 
-    def _post(self, url) -> None:
+    def _post(self, url: SplitResult) -> None:
         if url.path != "/api/scan":
             raise RequestError(HTTPStatus.NOT_FOUND, "page inconnue")
         self._check_api()

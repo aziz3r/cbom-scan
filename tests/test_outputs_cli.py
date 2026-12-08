@@ -6,7 +6,6 @@ from typer.testing import CliRunner
 from cbomscan.cli import app
 from cbomscan.reporters import cbom, html, markdown, sarif
 from cbomscan.scanner import scan
-
 from conftest import EXAMPLES
 
 runner = CliRunner()

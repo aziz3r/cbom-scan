@@ -22,6 +22,10 @@ REPOSITORIES = {
     "pyjwt": ("jpadilla/pyjwt", "0d231bfe088fc9af9a102ad04533daa50cbb2ac5"),
     "paramiko": ("paramiko/paramiko", "0e9ccb91e0f9a68f2587233d523ad7fe46e730fe"),
     "pycryptodome": ("Legrandin/pycryptodome", "3c046b5e791153851ec54bf4e197b815ee145211"),
+    "cryptography": ("pyca/cryptography", "36b661e480cf01bca924e329a7701cd7f4773c16"),
+    "pyopenssl": ("pyca/pyopenssl", "edd41a01e7853958afe578df97198400fc13c80f"),
+    "flask": ("pallets/flask", "49943b5a94413a530761350f04e896f76e8d620e"),
+    "django": ("django/django", "6627fe5101667a292bc47f62f37edc49eb593207"),
 }
 RUNS = 3
 
@@ -87,10 +91,12 @@ def main() -> None:
         "|---|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|", *rows, "",
         "## Règles les plus fréquentes", "", *details, "",
         "## Lecture", "",
-        "Un grand nombre d'alertes ne veut pas dire que ces projets sont vulnérables : ce sont des",
-        "bibliothèques de cryptographie, qui implémentent et testent volontairement des algorithmes anciens.",
+        "Un grand nombre d'alertes ne veut pas dire qu'un projet est vulnérable : python-jose, PyJWT, Paramiko,",
+        "PyCryptodome, cryptography et pyOpenSSL sont des bibliothèques de cryptographie qui implémentent et testent",
+        "volontairement des algorithmes anciens, avec des clés d'essai dans leurs dépôts. Flask et Django sont des",
+        "projets applicatifs : leurs quelques alertes sont plus représentatives d'un usage courant.",
         "La colonne « Hors tests » écarte les chemins contenant « test ».", "",
-        "Ces mesures ne donnent **ni précision ni rappel** : voir `REVIEW.md`.", "",
+        "Ces mesures décrivent la vitesse et le volume, **pas la qualité** : voir `REVIEW.md` pour la précision et le rappel.", "",
     ])
     arguments.output.write_text(report, encoding="utf-8")
     print(report)

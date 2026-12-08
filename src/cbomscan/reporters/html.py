@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import json
 from importlib import resources
+from typing import Any
 
 from ..scanner import ScanResult
 from . import cbom, markdown
 from .common import result_dict
 
 
-def scenario(label: str, result: ScanResult, command: str, cbom_text: str | None = None) -> dict:
+def scenario(label: str, result: ScanResult, command: str, cbom_text: str | None = None) -> dict[str, Any]:
     return {
         "label": label,
         "command": command,
@@ -20,9 +21,9 @@ def scenario(label: str, result: ScanResult, command: str, cbom_text: str | None
     }
 
 
-def render(scenarios: list[dict], server: dict | None = None) -> str:
+def render(scenarios: list[dict[str, Any]], server: dict[str, Any] | None = None) -> str:
     """`server` active l'interface locale : choix d'un dossier et analyse."""
-    data = {"scenarios": scenarios}
+    data: dict[str, Any] = {"scenarios": scenarios}
     if server is not None:
         data["server"] = server
     payload = json.dumps(data, ensure_ascii=False)

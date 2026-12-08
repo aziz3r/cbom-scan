@@ -7,19 +7,27 @@ volontairement prudente : en cas d'ambiguïté, elle répond « inconnu ».
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from dataclasses import dataclass
-from typing import Any, Iterator
+from typing import Any
 
 from tree_sitter import Node
 
 UNKNOWN = object()  # valeur qu'on ne sait pas évaluer
 
 MAX_DEPTH = 8
+# CPython refuse plus de 200 niveaux de parenthèses : au-delà, ce n'est pas du code
+# exécutable, mais un fichier fabriqué pour ralentir l'analyse.
+MAX_TREE_DEPTH = 1000
+
+
+class TreeTooDeep(ValueError):
+    pass
 _SCOPE_NODES = {"function_definition", "class_definition", "lambda"}
 
 
 def text(node: Node | None) -> str:
-    return node.text.decode("utf-8", "replace") if node is not None else ""
+    return (node.text or b"").decode("utf-8", "replace") if node is not None else ""
 
 
 def walk(node: Node) -> Iterator[Node]:
@@ -39,17 +47,19 @@ class Binding:
 
 
 class Scope:
-    def __init__(self, parent: "Scope | None", kind: str, name: str = ""):
+    def __init__(self, parent: Scope | None, kind: str, name: str = ""):
         self.parent = parent
         self.kind = kind
         self.name = name
         self.bindings: dict[str, list[Binding]] = {}
+        self.merged: dict[str, Binding] = {}  # rempli après la collecte, jamais avant
 
     def bind(self, name: str, binding: Binding) -> None:
         self.bindings.setdefault(name, []).append(binding)
 
     def function_names(self) -> list[str]:
-        names, scope = [], self
+        names: list[str] = []
+        scope: Scope | None = self
         while scope is not None:
             if scope.kind in {"function_definition", "class_definition"}:
                 names.append(scope.name)
@@ -70,15 +80,25 @@ class Resolver:
     def __init__(self, root: Node):
         self.module = Scope(None, "module")
         self._scopes: dict[int, Scope] = {root.id: self.module}
+        # Portée de chaque nœud, calculée une fois. Remonter les parents un à un
+        # coûte O(profondeur) par nœud avec Tree-sitter : sans cache, des appels
+        # imbriqués f(f(f(...))) deviennent cubiques.
+        self._scope_of_node: dict[int, Scope] = {root.id: self.module}
+        self._parents: dict[int, Node] = {}
         self.imported_modules: set[str] = set()
         self._collect(root, self.module)
 
     # ── construction des portées ──────────────────────────────────────────
     def _collect(self, root: Node, scope: Scope) -> None:
-        stack: list[tuple[Node, Scope]] = [(c, scope) for c in reversed(root.named_children)]
+        stack: list[tuple[Node, Scope, int]] = [(c, scope, 1) for c in reversed(root.named_children)]
         while stack:
-            node, current = stack.pop()
+            node, current, depth = stack.pop()
+            if depth > MAX_TREE_DEPTH:
+                raise TreeTooDeep(f"imbrication supérieure à {MAX_TREE_DEPTH} niveaux")
             inner = current
+            self._scope_of_node[node.id] = current
+            for child in node.named_children:
+                self._parents[child.id] = node
             if node.type in _SCOPE_NODES:
                 name = text(node.child_by_field_name("name"))
                 if name:
@@ -88,13 +108,13 @@ class Resolver:
                 self._bind_parameters(node.child_by_field_name("parameters"), inner)
             else:
                 self._bind_statement(node, current)
-            stack.extend((c, inner) for c in reversed(node.named_children))
+            stack.extend((c, inner, depth + 1) for c in reversed(node.named_children))
 
     def _bind_parameters(self, params: Node | None, scope: Scope) -> None:
         if params is None:
             return
         for param in params.named_children:
-            target = param
+            target: Node | None = param
             if param.type in {"default_parameter", "typed_default_parameter"}:
                 target = param.child_by_field_name("name")
             elif param.type in {"typed_parameter", "list_splat_pattern", "dictionary_splat_pattern"}:
@@ -149,9 +169,9 @@ class Resolver:
             if left is not None:
                 self._bind_targets(left, scope)
         elif kind == "as_pattern":
-            alias = node.child_by_field_name("alias")
-            if alias is not None:
-                self._bind_targets(alias, scope)
+            alias_node = node.child_by_field_name("alias")
+            if alias_node is not None:
+                self._bind_targets(alias_node, scope)
 
     def _bind_targets(self, node: Node, scope: Scope) -> None:
         if node.type == "identifier":
@@ -161,7 +181,15 @@ class Resolver:
                 self._bind_targets(child, scope)
 
     # ── interrogation ─────────────────────────────────────────────────────
+    def parent(self, node: Node) -> Node | None:
+        """Parent en O(1) (Tree-sitter le recalcule depuis la racine à chaque appel)."""
+        found = self._parents.get(node.id)
+        return found if found is not None else node.parent
+
     def scope_of(self, node: Node) -> Scope:
+        cached = self._scope_of_node.get(node.id)
+        if cached is not None:
+            return cached
         current = node.parent
         while current is not None:
             found = self._scopes.get(current.id)
@@ -177,7 +205,10 @@ class Resolver:
             if current is scope or current.kind != "class_definition":
                 found = current.bindings.get(name)
                 if found:
-                    return self._merge(found)
+                    cached = current.merged.get(name)
+                    if cached is None:
+                        cached = current.merged[name] = self._merge(found)
+                    return cached
             current = current.parent
         return None
 
@@ -203,7 +234,8 @@ class Resolver:
                 return None
             if binding.kind == "import":
                 return binding.fqn
-            if binding.kind == "value" and binding.node.type in {"identifier", "attribute"}:
+            node_type = binding.node.type if binding.node is not None else ""
+            if binding.kind == "value" and node_type in {"identifier", "attribute"}:
                 return self.fqn(binding.node, depth + 1)
             return None
         if node.type == "attribute":

@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import re
-from typing import Callable
+from collections.abc import Callable, Iterator
+from typing import Any
 
 import tree_sitter_python
 from tree_sitter import Language, Node, Parser
 
 from ..models import Asset
-from .pyresolve import UNKNOWN, Resolver, text, walk
+from .pyresolve import Resolver, TreeTooDeep, text, walk
 
 _LANGUAGE = Language(tree_sitter_python.language())
 
@@ -19,6 +20,14 @@ SECRET_RE = re.compile(
     r"(^|_)(otp|key|iv|pin|mdp|pwd)(_|$)",
     re.I,
 )
+
+# Une fonction qui implémente une dérivation de clé manipule légitimement des
+# mots de passe et des hachages rapides : ce n'est pas un stockage de mot de passe.
+KDF_IMPLEMENTATION_RE = re.compile(r"kdf|bcrypt|scrypt|argon|derive|prf|hmac|sha_?crypt|md5_?crypt", re.I)
+FINGERPRINT_RE = re.compile(r"fingerprint", re.I)
+HASH_METADATA = {"digest_size", "block_size", "name"}
+# Méthodes où un hachage identifie un objet (CertID d'OCSP, RFC 6960) au lieu de le protéger.
+IDENTIFYING_CALLS = ("add_certificate", "add_response", "add_certificate_by_hash")
 
 HASHES = {
     "md2": "MD2", "md4": "MD4", "md5": "MD5", "sha1": "SHA-1", "sha": "SHA-1",
@@ -50,6 +59,7 @@ PYCA_CIPHERS = {
     "TripleDES": ("3DES", None), "ARC4": ("RC4", None), "RC2": ("RC2", None),
     "Blowfish": ("Blowfish", None), "CAST5": ("CAST5", None), "IDEA": ("IDEA", None),
     "Camellia": ("Camellia", None), "ChaCha20": ("ChaCha20", 256),
+    "SM4": ("SM4", 128), "SEED": ("SEED", 128),
 }
 DOME_CIPHERS = {
     "AES": "AES", "DES": "DES", "DES3": "3DES", "ARC2": "RC2", "ARC4": "RC4",
@@ -68,6 +78,14 @@ PYCA_KEY_CLASSES = {
     "mlkem.MLKEM1024PrivateKey": ("ML-KEM-1024", "key-establishment"),
     "mlkem.MLKEM768PublicKey": ("ML-KEM-768", "key-establishment"),
     "mlkem.MLKEM1024PublicKey": ("ML-KEM-1024", "key-establishment"),
+    "x25519.X25519PublicKey": ("X25519", "key-establishment"),
+    "x448.X448PublicKey": ("X448", "key-establishment"),
+    "ed25519.Ed25519PublicKey": ("Ed25519", "signature"),
+    "ed448.Ed448PublicKey": ("Ed448", "signature"),
+    "mlkem.MLKEM512PublicKey": ("ML-KEM-512", "key-establishment"),
+    "mldsa.MLDSA44PublicKey": ("ML-DSA-44", "signature"),
+    "mldsa.MLDSA65PublicKey": ("ML-DSA-65", "signature"),
+    "mldsa.MLDSA87PublicKey": ("ML-DSA-87", "signature"),
     "mldsa.MLDSA44PrivateKey": ("ML-DSA-44", "signature"),
     "mldsa.MLDSA65PrivateKey": ("ML-DSA-65", "signature"),
     "mldsa.MLDSA87PrivateKey": ("ML-DSA-87", "signature"),
@@ -76,9 +94,14 @@ _ASYM = "cryptography.hazmat.primitives.asymmetric."
 _CIPHERS = "cryptography.hazmat.primitives.ciphers."
 _HASHES = "cryptography.hazmat.primitives.hashes."
 _KDF = "cryptography.hazmat.primitives.kdf."
+_CIPHER_CONSTRUCTORS = {_CIPHERS + "Cipher", _CIPHERS + "base.Cipher"}
 
 JWT_FAMILIES = {"HS": "HMAC", "RS": "RSA", "PS": "RSA", "ES": "ECDSA"}
 JWT_CURVES = {"ES256": "P-256", "ES384": "P-384", "ES512": "P-521", "ES256K": "secp256k1"}
+
+# pyOpenSSL : constantes de méthode de contexte
+OPENSSL_LEGACY_METHODS = {"SSLv2_METHOD": "SSLv2", "SSLv3_METHOD": "SSLv3",
+                          "TLSv1_METHOD": "TLSv1.0", "TLSv1_1_METHOD": "TLSv1.1"}
 
 LEGACY_TLS = {
     "PROTOCOL_SSLv2": "SSLv2", "PROTOCOL_SSLv3": "SSLv3",
@@ -97,13 +120,32 @@ RANDOM_FUNCS = {"random", "randint", "randrange", "choice", "choices", "getrandb
                 "randbytes", "sample", "shuffle", "uniform"}
 
 
+# Budget de nœuds visités par les analyses de contexte d'un fichier. Au-delà, on
+# cesse de chercher du contexte (l'usage reste « inconnu ») : un fichier fabriqué
+# pour être lent ne doit pas immobiliser la CI. Les actifs sont alors marqués.
+CONTEXT_BUDGET = 3_000_000
+
+
+class ScopeIndex:
+    """Ce que fait une portée, relevé en un seul parcours.
+
+    Sans index, chaque détection reparcourait toute la fonction : un fichier de
+    milliers d'affectations devenait quadratique.
+    """
+
+    def __init__(self) -> None:
+        self.password_updates: set[str] = set()      # h tel que h.update(<mot de passe>) existe
+        self.methods: dict[str, set[str]] = {}       # objet -> méthodes appelées dessus
+        self.public_aliases: dict[str, set[str]] = {}  # clé -> noms affectés à clé.public_key()
+
+
 class Call:
     """Accès pratique aux arguments d'un appel."""
 
     def __init__(self, node: Node, fqn: str, resolver: Resolver):
         self.node, self.fqn, self.r = node, fqn, resolver
         self.positional: list[Node] = []
-        self.keywords: dict[str, Node] = {}
+        self.keywords: dict[str, Node | None] = {}
         self.has_splat = False
         args = node.child_by_field_name("arguments")
         if args is not None and args.type == "argument_list":
@@ -122,7 +164,7 @@ class Call:
             return self.positional[position]
         return None
 
-    def value(self, position: int | None, name: str | None = None):
+    def value(self, position: int | None, name: str | None = None) -> Any:
         return self.r.value(self.arg(position, name))
 
 
@@ -133,9 +175,15 @@ class PythonAnalyzer:
     def analyze(self, source: bytes, path: str) -> tuple[list[Asset], bool]:
         """Retourne (actifs, erreur de syntaxe présente)."""
         tree = self._parser.parse(source)
-        run = _Run(tree.root_node, source, path)
+        try:
+            run = _Run(tree.root_node, source, path)
+        except TreeTooDeep:
+            return [], True  # signalé comme analyse partielle
         run.visit()
         run.mark_hybrids()
+        if run.limited:
+            for asset in run.assets:
+                asset.flags.add("context-limited")
         return run.assets, tree.root_node.has_error
 
 
@@ -149,9 +197,27 @@ class _Run:
         self.consumed: set[int] = set()
         self._scope_of_asset: dict[int, int] = {}
         self.handlers = self._build_handlers()
+        self.budget = CONTEXT_BUDGET
+        self.limited = False
+        self._indexes: dict[int, ScopeIndex] = {}
+        self._cipher_arguments: set[str] | None = None
+
+    def up(self, node: Node | None) -> Node | None:
+        return self.r.parent(node) if node is not None else None
+
+    def bounded_walk(self, node: Node) -> Iterator[Node]:
+        if self.budget < 0:
+            self.limited = True
+            return
+        for current in walk(node):
+            self.budget -= 1
+            if self.budget < 0:
+                self.limited = True
+                return
+            yield current
 
     # ── utilitaires ───────────────────────────────────────────────────────
-    def emit(self, node: Node, algorithm: str, **kwargs) -> Asset:
+    def emit(self, node: Node, algorithm: str, **kwargs: Any) -> Asset:
         row = node.start_point[0]
         context = " ".join(self.lines[row].split()) if row < len(self.lines) else ""
         asset = Asset(algorithm=algorithm, path=self.path, line=row + 1, context=context, **kwargs)
@@ -166,48 +232,96 @@ class _Run:
     def context_names(self, node: Node) -> list[str]:
         """Noms qui renseignent sur l'intention : fonction, cible, arguments."""
         names = list(self.r.scope_of(node).function_names())
-        current = node.parent
+        current = self.up(node)
         while current is not None and current.type not in {"block", "module", "function_definition"}:
             if current.type == "assignment":
                 names.append(text(current.child_by_field_name("left")))
             elif current.type == "keyword_argument":
                 names.append(text(current.child_by_field_name("name")))
-            current = current.parent
+            current = self.up(current)
         return names
+
+    def enclosing_scope(self, node: Node, kinds: set[str]) -> Node | None:
+        current: Node | None = node
+        while current is not None and current.type not in kinds:
+            current = self.up(current)
+        return current
+
+    def scope_index(self, scope: Node) -> ScopeIndex:
+        index = self._indexes.get(scope.id)
+        if index is not None:
+            return index
+        index = self._indexes[scope.id] = ScopeIndex()
+        for other in self.bounded_walk(scope):
+            if other.type == "call":
+                function = other.child_by_field_name("function")
+                if function is None or function.type != "attribute":
+                    continue
+                owner = text(function.child_by_field_name("object"))
+                method = text(function.child_by_field_name("attribute"))
+                index.methods.setdefault(owner, set()).add(method)
+                if method == "update" and owner not in index.password_updates and \
+                        any(PASSWORD_RE.search(n) for n in self.argument_names(other)):
+                    index.password_updates.add(owner)
+            elif other.type == "assignment":
+                right = other.child_by_field_name("right")
+                left = other.child_by_field_name("left")
+                if right is not None and left is not None and right.type == "call":
+                    function = right.child_by_field_name("function")
+                    if function is not None and function.type == "attribute" and \
+                            text(function.child_by_field_name("attribute")) == "public_key":
+                        owner = text(function.child_by_field_name("object"))
+                        index.public_aliases.setdefault(owner, set()).add(text(left))
+        return index
 
     def argument_names(self, node: Node) -> list[str]:
         args = node.child_by_field_name("arguments")
         if args is None:
             return []
-        return [text(n) for n in walk(args) if n.type == "identifier"]
+        return [text(n) for n in self.bounded_walk(args) if n.type == "identifier"]
 
-    def hashed_data_names(self, node: Node) -> list[str]:
-        """Identifiants qui sont réellement hachés (arguments et .update())."""
-        names = self.argument_names(node)
-        parent = node.parent
-        # hashlib.md5(x).hexdigest() : les arguments suffisent.
+    def hashes_a_password(self, node: Node) -> bool:
+        """Un identifiant « mot de passe » est haché : en argument ou via .update()."""
+        if any(PASSWORD_RE.search(n) for n in self.argument_names(node)):
+            return True
+        parent = self.up(node)
         if parent is not None and parent.type == "assignment":
             target = text(parent.child_by_field_name("left"))
-            scope = node.parent
-            while scope is not None and scope.type not in {"function_definition", "module"}:
-                scope = scope.parent
+            scope = self.enclosing_scope(parent, {"function_definition", "module"})
             if scope is not None and target:
-                for other in walk(scope):
-                    if other.type != "call":
-                        continue
-                    if text(other.child_by_field_name("function")) == f"{target}.update":
-                        names += self.argument_names(other)
-        return names
+                return target in self.scope_index(scope).password_updates
+        return False
 
     def hash_usage(self, node: Node) -> str:
-        data = self.hashed_data_names(node)
-        # Les noms de fonction seuls suffisent s'ils parlent de hacher un mot de passe.
         functions = self.r.scope_of(node).function_names()
-        if any(PASSWORD_RE.search(n) for n in data):
+        if any(KDF_IMPLEMENTATION_RE.search(n) for n in functions):
+            return "kdf"
+        # Les noms de fonction seuls suffisent s'ils parlent de hacher un mot de passe.
+        if self.hashes_a_password(node):
             return "password-hash"
         if any(PASSWORD_RE.search(n) and re.search(r"hash|verify|check|store", n, re.I) for n in functions):
             return "password-hash"
+        if any(FINGERPRINT_RE.search(n) for n in functions):
+            return "fingerprint"
         return "unknown"
+
+    def _identifies_an_object(self, node: Node) -> bool:
+        """`builder.add_certificate(cert, issuer, hashes.SHA1())` : le hachage nomme le certificat."""
+        parent = self.up(node)
+        if parent is None or parent.type != "argument_list":
+            return False
+        outer = self.up(parent)
+        function = outer.child_by_field_name("function") if outer is not None else None
+        return function is not None and text(function).endswith(IDENTIFYING_CALLS)
+
+    def _reads_only_metadata(self, node: Node) -> bool:
+        """`sha1().digest_size` : on ne hache rien, on lit une propriété."""
+        parent = self.up(node)
+        args = node.child_by_field_name("arguments")
+        return (parent is not None and parent.type == "attribute"
+                and text(parent.child_by_field_name("attribute")) in HASH_METADATA
+                and parent.child_by_field_name("object") == node
+                and (args is None or not args.named_children))
 
     def key_bits(self, node: Node | None, depth: int = 0) -> int | None:
         """Taille en bits d'une clé symétrique, quand son origine est lisible."""
@@ -259,6 +373,8 @@ class _Run:
                 self.on_assignment(node)
             elif node.type == "attribute":
                 self.on_attribute(node)
+            elif node.type == "identifier":
+                self.on_identifier(node)
 
     def on_call(self, node: Node) -> None:
         function = node.child_by_field_name("function")
@@ -276,7 +392,15 @@ class _Run:
         """Méthodes sur des objets : session.get(..., verify=False)."""
         if function is None or function.type != "attribute":
             return
-        if text(function.child_by_field_name("attribute")) not in HTTP_VERBS:
+        method = text(function.child_by_field_name("attribute"))
+        if method == "generate_key":  # pyOpenSSL : PKey().generate_key(TYPE_RSA, bits)
+            call = Call(node, text(function), self.r)
+            kind = self.r.fqn(call.arg(0, "type")) or ""
+            if kind in {"OpenSSL.crypto.TYPE_RSA", "OpenSSL.crypto.TYPE_DSA"}:
+                self._key(call, kind[-3:], call.value(1, "bits"),
+                          "signature" if kind.endswith("DSA") else "unknown")
+            return
+        if method not in HTTP_VERBS:
             return
         if not self.r.imported_modules & {"requests", "httpx"}:
             return
@@ -306,11 +430,37 @@ class _Run:
             self.emit(node, LEGACY_TLS[rhs.removeprefix("ssl.")], kind="protocol",
                       symbol="maximum_version")
 
+    def on_identifier(self, node: Node) -> None:
+        """Constante importée directement : `from ssl import PROTOCOL_TLSv1`."""
+        binding = self.r.lookup(text(node), self.r.scope_of(node))
+        if binding is None or binding.kind != "import":
+            return  # seuls les noms issus d'un import peuvent désigner une constante de bibliothèque
+        parent = self.up(node)
+        if parent is None or parent.type in {"import_from_statement", "aliased_import", "dotted_name",
+                                              "keyword_argument", "parameters", "typed_parameter"}:
+            return
+        if parent.type == "attribute" and parent.child_by_field_name("attribute") == node:
+            return
+        if parent.type == "comparison_operator" or (parent.type == "assignment"
+                                                    and parent.child_by_field_name("left") == node):
+            return
+        fqn = self.r.fqn(node) or ""
+        legacy = None
+        if fqn.startswith("ssl."):
+            legacy = LEGACY_TLS.get(fqn.removeprefix("ssl."))
+        elif fqn.startswith("OpenSSL.SSL."):
+            legacy = OPENSSL_LEGACY_METHODS.get(fqn.rsplit(".", 1)[-1])
+        if legacy:
+            self.emit(node, legacy, kind="protocol", symbol=fqn)
+
     def on_attribute(self, node: Node) -> None:
-        parent = node.parent
+        parent = self.up(node)
         if parent is not None and parent.type == "attribute":
             return  # seule la chaîne complète est intéressante
         fqn = self.r.fqn(node) or ""
+        if fqn.startswith("OpenSSL.SSL.") and fqn.rsplit(".", 1)[-1] in OPENSSL_LEGACY_METHODS:
+            self.emit(node, OPENSSL_LEGACY_METHODS[fqn.rsplit(".", 1)[-1]], kind="protocol", symbol=fqn)
+            return
         if fqn.startswith("ssl.") and fqn.removeprefix("ssl.") in LEGACY_TLS:
             # Désactiver une ancienne version (options |= ssl.OP_NO_...) n'est pas concerné.
             if parent is not None and parent.type == "comparison_operator":
@@ -319,26 +469,30 @@ class _Run:
 
     # ── table de répartition ──────────────────────────────────────────────
     def _build_handlers(self) -> list[tuple[Callable[[str], bool], Callable[[Call], None]]]:
-        def exact(*names):
+        def exact(*names: str) -> Callable[[str], bool]:
             return lambda f: f in names
 
-        def prefix(value):
+        def prefix(value: str) -> Callable[[str], bool]:
             return lambda f: f.startswith(value)
 
         return [
             (exact("hashlib.new"), self.h_hashlib_new),
+            (exact("hashlib.file_digest"), self.h_file_digest),
+            (exact("OpenSSL.crypto.sign", "OpenSSL.crypto.verify"), self.h_openssl_sign),
             (exact("hashlib.pbkdf2_hmac"), self.h_pbkdf2_hashlib),
             (exact("hashlib.scrypt"), self.simple("scrypt", "kdf")),
             (prefix("hashlib."), self.h_hash),
             (exact("hmac.new", "hmac.digest", "hmac.HMAC"), self.h_hmac),
             (prefix(_HASHES), self.h_hash),
-            (exact(_CIPHERS + "Cipher"), self.h_pyca_cipher),
+            (exact(_CIPHERS + "Cipher", _CIPHERS + "base.Cipher"), self.h_pyca_cipher),
             (prefix(_CIPHERS + "aead."), self.h_aead),
             (prefix(_CIPHERS + "algorithms."), self.h_pyca_algorithm),
             (prefix("cryptography.hazmat.decrepit.ciphers.algorithms."), self.h_pyca_algorithm),
             (prefix(_CIPHERS + "modes."), self.h_bare_mode),
             (prefix(_KDF), self.h_pyca_kdf),
             (exact("cryptography.hazmat.primitives.hmac.HMAC"), self.h_pyca_hmac),
+            (exact("cryptography.hazmat.primitives.twofactor.hotp.HOTP",
+                   "cryptography.hazmat.primitives.twofactor.totp.TOTP"), self.h_one_time_password),
             (prefix(_ASYM), self.h_pyca_asymmetric),
             (exact("cryptography.fernet.Fernet", "cryptography.fernet.Fernet.generate_key"), self.h_fernet),
             (prefix("Crypto.Hash."), self.h_dome_hash),
@@ -346,6 +500,7 @@ class _Run:
             (prefix("Crypto.PublicKey."), self.h_dome_pubkey),
             (exact("Crypto.Protocol.KDF.PBKDF2"), self.h_dome_pbkdf2),
             (exact("Crypto.Protocol.KDF.scrypt"), self.simple("scrypt", "kdf")),
+            (exact("Crypto.Protocol.KDF.HKDF"), self.h_dome_hkdf),
             (exact("jwt.encode"), self.h_jwt_encode),
             (exact("jwt.decode"), self.h_jwt_decode),
             (exact("bcrypt.hashpw", "bcrypt.checkpw", "bcrypt.kdf"), self.simple("bcrypt", "password-hash")),
@@ -357,7 +512,7 @@ class _Run:
             (prefix("random."), self.h_random),
         ]
 
-    def simple(self, algorithm: str, usage: str):
+    def simple(self, algorithm: str, usage: str) -> Callable[[Call], None]:
         def handler(call: Call) -> None:
             self.emit(call.node, algorithm, usage=usage, symbol=call.fqn)
 
@@ -371,25 +526,27 @@ class _Run:
 
     def _emit_hash(self, call: Call, name: str) -> None:
         security = call.arg(None, "usedforsecurity")
-        if security is not None and call.r.value(security) is False:
+        if (security is not None and call.r.value(security) is False) or self._reads_only_metadata(call.node):
             usage = "non-security"
+        elif self._identifies_an_object(call.node):
+            usage = "fingerprint"
         else:
             usage = self.hash_usage(call.node) if self._padding_parent(call.node) is None else "padding"
-        parent = call.node.parent.parent if call.node.parent is not None else None
-        if usage == "unknown" and parent is not None and parent.type == "call":
-            if self.r.fqn(parent.child_by_field_name("function")) == _ASYM + "ec.ECDSA":
-                usage = "signature"
+        parent = self.up(self.up(call.node))
+        if (usage == "unknown" and parent is not None and parent.type == "call"
+                and self.r.fqn(parent.child_by_field_name("function")) == _ASYM + "ec.ECDSA"):
+            usage = "signature"
         confidence = "medium" if usage == "password-hash" else "high"
         self.emit(call.node, name, usage=usage, symbol=call.fqn, confidence=confidence)
 
     def _padding_parent(self, node: Node) -> str | None:
-        current = node.parent
+        current = self.up(node)
         while current is not None and current.type not in {"block", "module"}:
             if current.type == "call":
                 fqn = self.r.fqn(current.child_by_field_name("function")) or ""
                 if fqn.startswith(_ASYM + "padding.") and fqn.rsplit(".", 1)[-1] in {"OAEP", "MGF1"}:
                     return fqn
-            current = current.parent
+            current = self.up(current)
         return None
 
     def h_hashlib_new(self, call: Call) -> None:
@@ -401,6 +558,23 @@ class _Run:
             self._emit_hash(call, name)
         else:
             self.emit(call.node, "unknown", symbol=call.fqn, confidence="low", flags={"unresolved"})
+
+    def h_file_digest(self, call: Call) -> None:
+        name = self.hash_name(call.arg(1, "digest"))
+        self.consume(call.arg(1, "digest"))
+        if name:
+            self._emit_hash(call, name)
+        else:
+            self.emit(call.node, "unknown", symbol=call.fqn, confidence="low", flags={"unresolved"})
+
+    def h_openssl_sign(self, call: Call) -> None:
+        position = 2 if call.fqn.endswith("sign") and not call.fqn.endswith("verify") else 3
+        name = self.hash_name(call.arg(position, "digest"))
+        if name:
+            self.emit(call.node, name, usage="signature", symbol=call.fqn)
+        else:
+            self.emit(call.node, "unknown", usage="signature", symbol=call.fqn, confidence="low",
+                      flags={"unresolved"})
 
     def h_hmac(self, call: Call) -> None:
         digest = call.arg(2, "digestmod") if call.fqn != "hmac.digest" else call.arg(2, "digest")
@@ -420,7 +594,15 @@ class _Run:
             self.emit(call.node, "HMAC", usage="mac", symbol=call.fqn, confidence="low",
                       flags={"unresolved"})
 
-    def _pbkdf2(self, call: Call, digest: str | None, iterations) -> None:
+    def h_one_time_password(self, call: Call) -> None:
+        """HOTP et TOTP (RFC 4226, 6238) reposent sur HMAC : SHA-1 y est le défaut normatif."""
+        name = self.hash_name(call.arg(2, "algorithm"))
+        if name:
+            self.emit(call.node, f"HMAC-{name}", usage="mac", symbol=call.fqn)
+        else:
+            self.emit(call.node, "HMAC", usage="mac", symbol=call.fqn, confidence="low", flags={"unresolved"})
+
+    def _pbkdf2(self, call: Call, digest: str | None, iterations: Any) -> None:
         flags: set[str] = set()
         if type(iterations) is int:
             minimum = PBKDF2_MINIMUM.get(digest or "SHA-256", 600_000)
@@ -428,7 +610,7 @@ class _Run:
                 flags.add("low-iterations")
         else:
             flags.add("unknown-iterations")
-        extra = {"hash": digest or "inconnu"}
+        extra: dict[str, Any] = {"hash": digest or "inconnu"}
         if type(iterations) is int:
             extra["iterations"] = iterations
         self.emit(call.node, "PBKDF2", usage="kdf", symbol=call.fqn, flags=flags, extra=extra)
@@ -443,6 +625,12 @@ class _Run:
         count = call.value(3, "count") if call.arg(3, "count") is not None else 1000
         self.consume(module)
         self._pbkdf2(call, digest, count)
+
+    def h_dome_hkdf(self, call: Call) -> None:
+        module = call.arg(3, "hashmod")
+        digest = self.hash_name(module) if module is not None else "SHA-256"
+        self.consume(module)
+        self.emit(call.node, "HKDF", usage="kdf", symbol=call.fqn, extra={"hash": digest or "inconnu"})
 
     def h_pyca_kdf(self, call: Call) -> None:
         name = call.fqn.rsplit(".", 1)[-1]
@@ -506,16 +694,19 @@ class _Run:
             self.emit(call.node, name, key_size=size, usage="encryption", symbol=call.fqn)
 
     def _used_by_cipher(self, node: Node) -> bool:
-        parent = node.parent
+        parent = self.up(node)
         if parent is None or parent.type != "assignment":
             return False
         target = text(parent.child_by_field_name("left"))
-        for other in walk(self.root):
-            if other.type == "call" and self.r.fqn(other.child_by_field_name("function")) == _CIPHERS + "Cipher":
-                call = Call(other, "", self.r)
-                if any(text(a) == target for a in (call.arg(0, "algorithm"), call.arg(1, "mode")) if a):
-                    return True
-        return False
+        if self._cipher_arguments is None:
+            self._cipher_arguments = set()
+            for other in self.bounded_walk(self.root):
+                if other.type == "call" and \
+                        self.r.fqn(other.child_by_field_name("function")) in _CIPHER_CONSTRUCTORS:
+                    call = Call(other, "", self.r)
+                    self._cipher_arguments |= {
+                        text(a) for a in (call.arg(0, "algorithm"), call.arg(1, "mode")) if a}
+        return target in self._cipher_arguments
 
     def h_bare_mode(self, call: Call) -> None:
         mode = call.fqn.rsplit(".", 1)[-1]
@@ -563,6 +754,8 @@ class _Run:
             position = 1 if module == "rsa" else 0
             size = call.value(position, "key_size")
             self._key(call, module.upper(), size, self._rsa_usage(call.node) if module == "rsa" else "signature")
+        elif module == "dsa" and rest == "generate_parameters":
+            self._key(call, "DSA", call.value(0, "key_size"), "signature")
         elif module == "dh" and rest == "generate_parameters":
             self._key(call, "DH", call.value(1, "key_size"), "key-establishment")
         elif module == "ec" and rest in {"generate_private_key", "derive_private_key"}:
@@ -589,7 +782,7 @@ class _Run:
                 if info:
                     self.emit(call.node, info[0], usage=info[1], symbol=call.fqn)
 
-    def _key(self, call: Call, algorithm: str, size, usage: str) -> None:
+    def _key(self, call: Call, algorithm: str, size: Any, usage: str) -> None:
         known = type(size) is int
         self.emit(call.node, algorithm, key_size=size if known else None, usage=usage,
                   symbol=call.fqn, confidence="high" if known else "low",
@@ -597,27 +790,18 @@ class _Run:
 
     def _method_uses(self, node: Node) -> set[str]:
         """Méthodes appelées, dans la même portée, sur la clé affectée par `node`."""
-        parent = node.parent
+        parent = self.up(node)
         if parent is None or parent.type != "assignment":
             return set()
         target = text(parent.child_by_field_name("left"))
-        scope = parent
-        while scope.parent is not None and scope.type != "function_definition":
-            scope = scope.parent
-        aliases = {target, f"{target}.public_key()"}
+        current: Node = parent
+        while self.up(current) is not None and current.type != "function_definition":
+            current = self.up(current)  # type: ignore[assignment]
+        index = self.scope_index(current)
+        aliases = {target, f"{target}.public_key()"} | index.public_aliases.get(target, set())
         methods: set[str] = set()
-        for other in walk(scope):
-            if other.type == "assignment":
-                right = text(other.child_by_field_name("right"))
-                if right == f"{target}.public_key()":
-                    aliases.add(text(other.child_by_field_name("left")))
-        for other in walk(scope):
-            if other.type != "call":
-                continue
-            function = other.child_by_field_name("function")
-            if function is not None and function.type == "attribute":
-                if text(function.child_by_field_name("object")) in aliases:
-                    methods.add(text(function.child_by_field_name("attribute")))
+        for alias in aliases:
+            methods |= index.methods.get(alias, set())
         return methods
 
     def _rsa_usage(self, node: Node) -> str:
@@ -637,19 +821,19 @@ class _Run:
         return "unknown"
 
     def _is_encryption_padding(self, node: Node) -> bool:
-        current = node.parent
+        current = self.up(node)
         while current is not None and current.type not in {"block", "module"}:
             if current.type == "call":
                 function = text(current.child_by_field_name("function"))
                 if function.endswith((".encrypt", ".decrypt")):
                     return True
-            current = current.parent
+            current = self.up(current)
         return False
 
     # ── PyCryptodome ──────────────────────────────────────────────────────
     def h_dome_hash(self, call: Call) -> None:
         parts = call.fqn.removeprefix("Crypto.Hash.").split(".")
-        if len(parts) != 2 or parts[1] != "new":
+        if len(parts) != 2 or parts[1] not in ({"new", "HMAC"} if parts[0] == "HMAC" else {"new"}):
             return
         if parts[0] == "HMAC":
             digest = call.arg(2, "digestmod")
@@ -662,6 +846,10 @@ class _Run:
                           flags={"unresolved"})
             return
         name = HASHES.get(parts[0].lower())
+        if name == "SHA-512":
+            truncate = call.value(None, "truncate")
+            if truncate in {"224", "256"}:
+                name = f"SHA-512/{truncate}"
         if name:
             self._emit_hash(call, name)
 

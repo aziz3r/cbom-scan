@@ -5,6 +5,7 @@ from __future__ import annotations
 from fnmatch import fnmatch
 from functools import lru_cache
 from importlib import resources
+from typing import Any, cast
 
 import yaml
 
@@ -16,18 +17,18 @@ _CONDITIONS = {"algorithm", "usage", "mode", "kind", "flag", "not_flag",
                "key_size_below", "key_size_missing", "quantum"}
 
 
-def _load(name: str):
+def _load(name: str) -> Any:
     return yaml.safe_load((resources.files("cbomscan") / "data" / name).read_text(encoding="utf-8"))
 
 
 @lru_cache(maxsize=1)
-def catalog() -> dict[str, dict]:
-    return _load("algorithms.yaml")
+def catalog() -> dict[str, dict[str, Any]]:
+    return cast("dict[str, dict[str, Any]]", _load("algorithms.yaml"))
 
 
 @lru_cache(maxsize=1)
-def ruleset() -> dict:
-    data = _load("rules.yaml")
+def ruleset() -> dict[str, Any]:
+    data = cast("dict[str, Any]", _load("rules.yaml"))
     for rule in data["rules"]:
         unknown = set(rule["when"]) - _CONDITIONS
         if unknown:
@@ -35,7 +36,7 @@ def ruleset() -> dict:
     return data
 
 
-def info(algorithm: str) -> dict:
+def info(algorithm: str) -> dict[str, Any]:
     return catalog().get(algorithm, catalog()["unknown"])
 
 
@@ -50,22 +51,25 @@ def quantum_status(asset: Asset) -> Quantum:
     return status
 
 
-def _matches(when: dict, asset: Asset, quantum: Quantum) -> bool:
-    for key, expected in when.items():
-        if key in {"algorithm", "usage", "mode", "kind"}:
-            if getattr(asset, key) not in expected:
-                return False
-        elif key == "flag" and expected not in asset.flags:
-            return False
-        elif key == "not_flag" and expected in asset.flags:
-            return False
-        elif key == "key_size_below" and not (asset.key_size is not None and asset.key_size < expected):
-            return False
-        elif key == "key_size_missing" and (asset.key_size is None) is not expected:
-            return False
-        elif key == "quantum" and quantum.value not in expected:
-            return False
-    return True
+def _condition_holds(key: str, expected: Any, asset: Asset, quantum: Quantum) -> bool:
+    """Vrai si la condition `key` de la règle est satisfaite par l'actif."""
+    if key in {"algorithm", "usage", "mode", "kind"}:
+        return bool(getattr(asset, key) in expected)
+    if key == "flag":
+        return bool(expected in asset.flags)
+    if key == "not_flag":
+        return bool(expected not in asset.flags)
+    if key == "key_size_below":
+        return asset.key_size is not None and asset.key_size < expected
+    if key == "key_size_missing":
+        return (asset.key_size is None) is bool(expected)
+    if key == "quantum":
+        return bool(quantum.value in expected)
+    raise ValueError(f"condition inconnue : {key}")  # déjà refusée au chargement de la politique
+
+
+def _matches(when: dict[str, Any], asset: Asset, quantum: Quantum) -> bool:
+    return all(_condition_holds(key, expected, asset, quantum) for key, expected in when.items())
 
 
 def migration_priority(asset: Asset, config: Config) -> str:
