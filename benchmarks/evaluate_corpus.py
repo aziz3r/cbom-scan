@@ -10,16 +10,18 @@ import sys
 from collections import Counter
 from pathlib import Path
 
+from cbomscan.analyzers.java_analyzer import JavaAnalyzer
+from cbomscan.analyzers.javascript_analyzer import JavaScriptAnalyzer
 from cbomscan.analyzers.python_analyzer import PythonAnalyzer
 
 CORPUS = Path(__file__).parent / "corpus"
-EXPECT = re.compile(r"#\s*expect:\s*(.+?)\s*$")
+EXPECT = re.compile(r"(?:#|//)\s*expect:\s*(.+?)\s*$")
 
 
 def evaluate():
-    analyzer = PythonAnalyzer()
+    analyzers = {".py": PythonAnalyzer(), ".js": JavaScriptAnalyzer(), ".java": JavaAnalyzer()}
     rows, errors = [], []
-    for path in sorted(CORPUS.glob("*.py")):
+    for path in sorted(p for p in CORPUS.iterdir() if p.suffix in analyzers):
         source = path.read_bytes()
         expected = Counter()
         for number, line in enumerate(source.decode().splitlines(), 1):
@@ -27,7 +29,7 @@ def evaluate():
             if match:
                 for name in match.group(1).split(","):
                     expected[(number, name.strip())] += 1
-        assets, _ = analyzer.analyze(source, path.name)
+        assets = analyzers[path.suffix].inspect(source, path.name).assets
         detected = Counter((a.line, a.algorithm) for a in assets)
         true = sum((expected & detected).values())
         false_positive = detected - expected

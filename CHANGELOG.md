@@ -2,6 +2,32 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
+## 1.2.0
+
+### Ajouté
+- **JavaScript, TypeScript et Java** : `crypto` de Node, Web Crypto, options TLS,
+  `jsonwebtoken`, CryptoJS ; JCA/JCE, TrustManager et HostnameVerifier permissifs,
+  commons-codec, Guava.
+- **Appels détournés (Python)** : `getattr`, `importlib`, `__import__`, dictionnaire de
+  fonctions, `self.x`, fonction passée en paramètre, `exec` d'une chaîne constante.
+- **Objets (Python)** : instances `PyJWT()`, `requests.Session()`, `httpx.Client()`,
+  paramètres annotés et fixtures pytest typées.
+- **Zones aveugles** : code construit à l'exécution et bibliothèques non prises en
+  charge sont listés au lieu d'être ignorés.
+- **Verdict à trois niveaux** : bloqué, validé avec réserves, validé ; option
+  `--fail-on-incomplete` (aussi dans la configuration et l'action).
+- Règle `RV008` : MD5 ou SHA-1 transmis comme paramètre (moyenne, non bloquante).
+- Exceptions en ligne avec `//` et `/* */`.
+
+### Corrigé
+- Un dictionnaire d'options modifié après sa déclaration n'est plus tenu pour connu.
+
+### Mesures
+- Rappel Python sur 8 dépôts réels : 93,7 % → 98,5 % (PyJWT : 13 % → 99 %).
+- 544 tests, couverture 94 %.
+- L'analyse Python de Django prend environ 20 % de temps de calcul en plus.
+- JavaScript, TypeScript et Java **n'ont pas été mesurés sur des dépôts réels**.
+
 ## 1.1.0
 
 ### Corrigé

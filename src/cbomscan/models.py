@@ -112,6 +112,24 @@ class Finding:
     suppression_reason: str | None = None
 
 
+@dataclass(frozen=True)
+class BlindSpot:
+    """Un endroit où l'analyse sait qu'elle n'a pas pu voir."""
+
+    path: str
+    line: int
+    reason: str
+
+
+@dataclass
+class Analysis:
+    """Résultat d'un analyseur de code source."""
+
+    assets: list[Asset]
+    has_error: bool = False
+    blind_spots: list[BlindSpot] = field(default_factory=list)
+
+
 @dataclass
 class Coverage:
     """Ce qui a été réellement analysé. Un score sans couverture est trompeur."""
@@ -124,3 +142,5 @@ class Coverage:
     unsupported: dict[str, int] = field(default_factory=dict)
     network_errors: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
+    blind_spots: list[BlindSpot] = field(default_factory=list)
+    languages: dict[str, int] = field(default_factory=dict)

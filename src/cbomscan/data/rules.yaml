@@ -30,7 +30,7 @@ rules:
     severity: critical
     classical: broken
     when: {algorithm: [TLS-unverified]}
-    recommendation: "Réactiver la vérification. Pour une autorité interne, fournir son certificat (cafile=...)."
+    recommendation: "Réactiver la vérification. Pour une autorité interne, ajouter son certificat aux autorités de confiance."
     reference: "CWE-295"
 
   - id: CR009
@@ -46,8 +46,8 @@ rules:
     severity: high
     classical: weak
     when: {algorithm: [insecure-random]}
-    recommendation: "Utiliser le module secrets (ou os.urandom)."
-    reference: "Documentation Python, modules random et secrets ; CWE-338"
+    recommendation: "Utiliser un générateur cryptographique : secrets (Python), crypto.randomBytes (Node), SecureRandom (Java)."
+    reference: "CWE-338"
 
   # ── Protocoles ───────────────────────────────────────────────────────────
   - id: CR007
@@ -99,6 +99,14 @@ rules:
     when: {algorithm: [SHA-1], usage: [padding]}
     recommendation: "Pas d'attaque pratique connue dans cet emploi, mais préférer SHA-256."
     reference: "RFC 8017"
+
+  - id: RV008
+    title: MD5 ou SHA-1 transmis comme paramètre
+    severity: medium
+    classical: weak
+    when: {algorithm: [MD2, MD4, MD5, SHA-1], usage: [reference]}
+    recommendation: "La fonction est passée à un autre code : vérifier s'il s'en sert pour hacher, signer ou dériver (HMAC)."
+    reference: "RFC 6151"
 
   - id: RV007
     title: MD5 ou SHA-1 utilisé comme empreinte d'identification

@@ -70,12 +70,16 @@ def result_dict(result: ScanResult) -> dict[str, Any]:
         "duration_seconds": round(result.duration, 3),
         "scores": {"hygiene": result.scores.hygiene, "pqc_readiness": result.scores.pqc},
         "gate": {"passed": result.gate.passed, "reasons": result.gate.reasons,
+                 "verdict": result.verdict, "gaps": result.gaps,
                  "strict_pqc": result.strict_pqc, "min_score": result.min_score,
                  "baseline": result.has_baseline},
         "counts": dict(result.counts()),
         "coverage": {
             "files_seen": coverage.files_seen, "python_files": coverage.python_files,
             "pki_files": coverage.pki_files,
+            "languages": coverage.languages,
+            "blind_spots": [{"path": clean(b.path), "line": b.line, "reason": clean(b.reason)}
+                            for b in coverage.blind_spots],
             "parse_errors": [clean(p) for p in coverage.parse_errors],
             "skipped": [clean(p) for p in coverage.skipped],
             "unsupported_languages": coverage.unsupported,
@@ -84,6 +88,14 @@ def result_dict(result: ScanResult) -> dict[str, Any]:
         },
         "findings": [finding_dict(result, f) for f in result.findings],
     }
+
+
+def files_summary(result: ScanResult) -> str:
+    """« 4 fichier(s) Python, 2 fichier(s) Java, 1 certificat(s)/clé(s) »"""
+    coverage = result.coverage
+    parts = [f"{count} fichier(s) {name}" for name, count in sorted(coverage.languages.items())]
+    parts.append(f"{coverage.pki_files} certificat(s)/clé(s)")
+    return ", ".join(parts)
 
 
 def coverage_warnings(result: ScanResult) -> list[str]:
@@ -98,5 +110,6 @@ def coverage_warnings(result: ScanResult) -> list[str]:
     if coverage.unsupported:
         listing = ", ".join(f"{name} ({count})" for name, count in sorted(coverage.unsupported.items()))
         warnings.append(f"Langages non analysés : {listing}")
+    warnings += [f"Zone aveugle {b.path}:{b.line} : {b.reason}" for b in coverage.blind_spots]
     warnings += coverage.network_errors + coverage.notes
     return [clean(w) for w in warnings]

@@ -20,6 +20,7 @@ class Config:
     exclude: list[str] = field(default_factory=list)
     strict_pqc: bool = False
     min_score: int | None = None
+    fail_on_incomplete: bool = False
     disabled_rules: list[str] = field(default_factory=list)
     # Inégalité de Mosca : X (durée de confidentialité) + Y (durée de migration)
     # > Z (années avant un ordinateur quantique pertinent) => agir maintenant.
@@ -31,7 +32,7 @@ class Config:
     source: str | None = None
 
 
-_KEYS = {"exclude", "strict_pqc", "min_score", "disabled_rules", "mosca"}
+_KEYS = {"exclude", "strict_pqc", "min_score", "disabled_rules", "mosca", "fail_on_incomplete"}
 _MOSCA_KEYS = {"data_lifetime_years", "migration_years", "quantum_horizon_years", "paths"}
 
 
@@ -67,6 +68,10 @@ def load_config(path: Path | None) -> Config:
     if not isinstance(strict, bool):
         raise ConfigError("strict_pqc doit valoir true ou false")
     config.strict_pqc = strict
+    incomplete = data.get("fail_on_incomplete", False)
+    if not isinstance(incomplete, bool):
+        raise ConfigError("fail_on_incomplete doit valoir true ou false")
+    config.fail_on_incomplete = incomplete
     if data.get("min_score") is not None:
         config.min_score = _integer(data["min_score"], "min_score", 0, 100)
 

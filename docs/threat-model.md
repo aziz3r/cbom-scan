@@ -27,7 +27,8 @@ d'autres peuvent exister.
 
 | Menace | Conséquence | Mesure à prendre |
 |---|---|---|
-| Cryptographie construite à l'exécution (`getattr`, `importlib`, `exec`, injection de dépendances) | Non détectée | Revue de code, analyse dynamique |
+| Cryptographie construite à l'exécution | Résolue quand les noms sont constants (`getattr`, `importlib`, `exec`, dictionnaire, `self.x`) ; sinon déclarée en **zone aveugle** pour les cas reconnus, ou non détectée (fonction renvoyée par une fonction, élément de liste, boucle, injection de dépendances) | Relire les zones aveugles ; analyse dynamique |
+| Bibliothèque cryptographique non prise en charge | Ses appels ne sont pas vus ; l'import est signalé en zone aveugle pour les bibliothèques de la liste | Relecture ; ajouter un gestionnaire |
 | La PR modifie le workflow lui-même | Contrôle supprimé ou neutralisé | Protection de branche, `CODEOWNERS` sur `.github/`, workflow imposé par l'organisation |
 | Exception en ligne abusive | Alerte masquée | Les exceptions actives sont listées dans le commentaire de PR ; les relire |
 | Fichier de plus de 2 Mo, dossier ignoré (`build`, `dist`, `venv`…) | Non analysé | Les fichiers trop gros sont listés ; les dossiers ignorés le sont aussi, sauf `.git` et `__pycache__` |
@@ -46,11 +47,14 @@ cette limite en récupérant le code de la PR.
 
 ## Périmètre non couvert
 
-- les langages autres que Python (comptés dans la couverture, non analysés) ;
+- les langages autres que Python, JavaScript, TypeScript et Java (comptés comme manque, non analysés) ;
+- pour JavaScript, TypeScript et Java : seules les API listées sont vues, sans suivi des valeurs entre fichiers ni entre fonctions ;
 - les bibliothèques tierces appelées indirectement : seules les API reconnues
-  sont vues (`hashlib`, `hmac`, `cryptography`, PyCryptodome, PyJWT, python-jose,
-  `ssl`, `requests`, `httpx`, `bcrypt`, `argon2`, `random`) ; la couverture de
-  chacune est partielle ;
+  sont vues. Python : `hashlib`, `hmac`, `cryptography`, PyCryptodome, pyOpenSSL,
+  PyJWT, python-jose, `ssl`, `requests`, `httpx`, `bcrypt`, `argon2`, `random`.
+  JavaScript/TypeScript : `crypto` de Node, Web Crypto, `jsonwebtoken`, CryptoJS,
+  bcrypt, argon2. Java : JCA/JCE, commons-codec, Guava. La couverture de chacune
+  est partielle ;
 - les fichiers de configuration (nginx, Kubernetes), les dépendances déclarées,
   les images de conteneurs, les HSM et les services cloud ;
 - la qualité de l'emploi : réutilisation de nonce, gestion et rotation des clés,
@@ -59,5 +63,18 @@ cette limite en récupérant le code de la PR.
   absentes de la liste testée ;
 - le groupe d'échange TLS : seul le groupe négocié avec l'OpenSSL local est lu,
   pas la liste de ceux que le serveur accepte.
+
+## Le verdict « validé »
+
+**Aucun analyseur ne peut prouver qu'un projet est sûr.** L'outil distingue donc :
+
+| Verdict | Sens |
+|---|---|
+| Bloqué | une règle est enfreinte |
+| Validé avec réserves | aucune violation dans ce qui a été lu, mais des zones n'ont pas été vues (listées) |
+| Validé | aucune violation dans ce qui a été analysé, et aucun manque **connu** |
+
+« Validé » ne couvre que les API reconnues : un manque que l'outil ignore ne peut
+pas apparaître. `--fail-on-incomplete` bloque aussi sur les réserves.
 
 Un CBOM propre **ne prouve aucune conformité** (ANSSI, NIST ou autre).

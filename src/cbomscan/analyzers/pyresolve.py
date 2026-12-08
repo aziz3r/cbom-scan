@@ -24,6 +24,13 @@ MAX_TREE_DEPTH = 1000
 class TreeTooDeep(ValueError):
     pass
 _SCOPE_NODES = {"function_definition", "class_definition", "lambda"}
+# Classes dont les méthodes équivalent aux fonctions d'un module : `PyJWT().encode` ≡ `jwt.encode`.
+INSTANCE_CLASSES = {
+    "jwt.PyJWT": "jwt", "jwt.api_jwt.PyJWT": "jwt",
+    "requests.Session": "requests", "requests.session": "requests", "requests.sessions.Session": "requests",
+    "httpx.Client": "httpx", "httpx.AsyncClient": "httpx",
+}
+_FOLLOWED_VALUES = {"identifier", "attribute", "call", "subscript"}
 
 
 def text(node: Node | None) -> str:
@@ -41,7 +48,7 @@ def walk(node: Node) -> Iterator[Node]:
 
 @dataclass(frozen=True)
 class Binding:
-    kind: str  # import | value | other
+    kind: str  # import | value | param | other
     fqn: str = ""
     node: Node | None = None
 
@@ -53,6 +60,7 @@ class Scope:
         self.name = name
         self.bindings: dict[str, list[Binding]] = {}
         self.merged: dict[str, Binding] = {}  # rempli après la collecte, jamais avant
+        self.attributes: dict[str, list[Node]] = {}  # classe : valeurs affectées à self.<nom>
 
     def bind(self, name: str, binding: Binding) -> None:
         self.bindings.setdefault(name, []).append(binding)
@@ -86,6 +94,7 @@ class Resolver:
         self._scope_of_node: dict[int, Scope] = {root.id: self.module}
         self._parents: dict[int, Node] = {}
         self.imported_modules: set[str] = set()
+        self.fixtures: dict[str, Node] = {}  # fixture pytest -> annotation de retour
         self._collect(root, self.module)
 
     # ── construction des portées ──────────────────────────────────────────
@@ -106,9 +115,19 @@ class Resolver:
                 inner = Scope(current, node.type, name)
                 self._scopes[node.id] = inner
                 self._bind_parameters(node.child_by_field_name("parameters"), inner)
+                self._record_fixture(node, name)
             else:
                 self._bind_statement(node, current)
             stack.extend((c, inner, depth + 1) for c in reversed(node.named_children))
+
+    def _record_fixture(self, node: Node, name: str) -> None:
+        """`@pytest.fixture def jwt() -> PyJWT` : le paramètre `jwt` des tests est un PyJWT."""
+        returns = node.child_by_field_name("return_type")
+        decorated = self._parents.get(node.id)
+        if returns is None or decorated is None or decorated.type != "decorated_definition":
+            return
+        if any("fixture" in text(child) for child in decorated.named_children if child.type == "decorator"):
+            self.fixtures[name] = returns
 
     def _bind_parameters(self, params: Node | None, scope: Scope) -> None:
         if params is None:
@@ -120,7 +139,7 @@ class Resolver:
             elif param.type in {"typed_parameter", "list_splat_pattern", "dictionary_splat_pattern"}:
                 target = param.named_children[0] if param.named_children else None
             if target is not None and target.type == "identifier":
-                scope.bind(text(target), Binding("other"))
+                scope.bind(text(target), Binding("param", text(target), param.child_by_field_name("type")))
 
     def _bind_statement(self, node: Node, scope: Scope) -> None:
         kind = node.type
@@ -162,6 +181,16 @@ class Resolver:
             if left.type == "identifier":
                 if right is not None:
                     scope.bind(text(left), Binding("value", node=right))
+            elif (left.type == "attribute" and right is not None
+                    and text(left.child_by_field_name("object")) == "self"):
+                owner = self._enclosing_class(scope)
+                if owner is not None:
+                    owner.attributes.setdefault(text(left.child_by_field_name("attribute")), []).append(right)
+            elif left.type == "subscript":
+                # `options["verify_signature"] = True` : le dictionnaire n'est plus celui déclaré.
+                owner_node = left.child_by_field_name("value")
+                if owner_node is not None and owner_node.type == "identifier":
+                    scope.bind(text(owner_node), Binding("other"))
             else:
                 self._bind_targets(left, scope)
         elif kind in {"augmented_assignment", "for_statement", "for_in_clause"}:
@@ -172,6 +201,13 @@ class Resolver:
             alias_node = node.child_by_field_name("alias")
             if alias_node is not None:
                 self._bind_targets(alias_node, scope)
+
+    @staticmethod
+    def _enclosing_class(scope: Scope) -> Scope | None:
+        current: Scope | None = scope
+        while current is not None and current.kind != "class_definition":
+            current = current.parent
+        return current
 
     def _bind_targets(self, node: Node, scope: Scope) -> None:
         if node.type == "identifier":
@@ -219,6 +255,8 @@ class Resolver:
             # try/except autour d'un import : tous doivent désigner la même chose.
             same = len({b.fqn for b in imports}) == 1
             return imports[0] if same else Binding("other")
+        if len(bindings) == 1 and bindings[0].kind == "param":
+            return bindings[0]
         values = [b for b in bindings if b.kind == "value"]
         if len(values) == len(bindings) and len({text(b.node) for b in values}) == 1:
             return values[0]
@@ -229,20 +267,72 @@ class Resolver:
         if node is None or depth > MAX_DEPTH:
             return None
         if node.type == "identifier":
-            binding = self.lookup(text(node), self.scope_of(node))
-            if binding is None:
-                return None
-            if binding.kind == "import":
-                return binding.fqn
-            node_type = binding.node.type if binding.node is not None else ""
-            if binding.kind == "value" and node_type in {"identifier", "attribute"}:
-                return self.fqn(binding.node, depth + 1)
-            return None
+            return self._identifier_fqn(node, depth)
         if node.type == "attribute":
-            base = self.fqn(node.child_by_field_name("object"), depth + 1)
-            if base is None:
-                return None
-            return canonical(f"{base}.{text(node.child_by_field_name('attribute'))}")
+            attribute = text(node.child_by_field_name("attribute"))
+            owner = node.child_by_field_name("object")
+            if owner is not None and owner.type == "identifier" and text(owner) == "self":
+                return self._self_attribute_fqn(node, attribute, depth)
+            base = self.fqn(owner, depth + 1)
+            return None if base is None else canonical(f"{base}.{attribute}")
+        if node.type == "call":
+            return self._call_fqn(node, depth)
+        if node.type == "subscript":
+            return self._subscript_fqn(node, depth)
+        return None
+
+    def _identifier_fqn(self, node: Node, depth: int) -> str | None:
+        binding = self.lookup(text(node), self.scope_of(node))
+        if binding is None:
+            return None
+        if binding.kind == "import":
+            return binding.fqn
+        if binding.kind == "value" and binding.node is not None and binding.node.type in _FOLLOWED_VALUES:
+            return self.fqn(binding.node, depth + 1)
+        if binding.kind == "param":  # type annoté, ou fixture pytest du même nom
+            annotation = binding.node if binding.node is not None else self.fixtures.get(binding.fqn)
+            if annotation is not None and annotation.named_children:
+                return INSTANCE_CLASSES.get(self.fqn(annotation.named_children[0], depth + 1) or "")
+        return None
+
+    def _self_attribute_fqn(self, node: Node, attribute: str, depth: int) -> str | None:
+        owner = self._enclosing_class(self.scope_of(node))
+        if owner is None:
+            return None
+        names = {self.fqn(value, depth + 1) for value in owner.attributes.get(attribute, [])}
+        return names.pop() if len(names) == 1 else None
+
+    def is_builtin(self, node: Node | None, *names: str) -> bool:
+        """`getattr`, `exec`… à condition qu'aucune liaison locale ne les masque."""
+        return (node is not None and node.type == "identifier" and text(node) in names
+                and self.lookup(text(node), self.scope_of(node)) is None)
+
+    def _call_fqn(self, node: Node, depth: int) -> str | None:
+        """Appels qui désignent un module, un membre ou une instance connue."""
+        function = node.child_by_field_name("function")
+        arguments = node.child_by_field_name("arguments")
+        args = [a for a in arguments.named_children if a.type != "comment"] if arguments is not None else []
+        if self.is_builtin(function, "getattr") and len(args) >= 2:
+            base, member = self.fqn(args[0], depth + 1), self.value(args[1], depth + 1)
+            return canonical(f"{base}.{member}") if base and isinstance(member, str) else None
+        if self.is_builtin(function, "__import__") and args:
+            module = self.value(args[0], depth + 1)
+            return canonical(module.split(".")[0]) if isinstance(module, str) else None
+        target = self.fqn(function, depth + 1)
+        if target == "importlib.import_module" and args:
+            module = self.value(args[0], depth + 1)
+            return canonical(module) if isinstance(module, str) else None
+        return INSTANCE_CLASSES.get(target or "")
+
+    def _subscript_fqn(self, node: Node, depth: int) -> str | None:
+        """`TABLE["clé"]` quand TABLE est un dictionnaire littéral."""
+        container = self.follow(node.child_by_field_name("value"))
+        key = self.value(node.child_by_field_name("subscript"), depth + 1)
+        if container is None or container.type != "dictionary" or not isinstance(key, str | int):
+            return None
+        for pair in container.named_children:
+            if pair.type == "pair" and self.value(pair.child_by_field_name("key"), depth + 1) == key:
+                return self.fqn(pair.child_by_field_name("value"), depth + 1)
         return None
 
     def follow(self, node: Node | None, depth: int = 0) -> Node | None:

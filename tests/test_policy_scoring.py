@@ -119,11 +119,11 @@ def test_symlinks_are_not_followed(write, tmp_path):
 
 
 def test_coverage_reports_what_was_not_analyzed(write, tmp_path):
-    write("p/web.ts", "x")
+    write("p/web.go", "x")
     write("p/huge.py", b"#" * 2_100_000)
     write("p/broken.py", "def (:\n")
     coverage = scan(tmp_path / "p").coverage
-    assert coverage.unsupported == {"TypeScript": 1}
+    assert coverage.unsupported == {"Go": 1}
     assert coverage.parse_errors == ["broken.py"]
     assert any("huge.py" in s for s in coverage.skipped)
 

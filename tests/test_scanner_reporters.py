@@ -54,7 +54,7 @@ def test_analyzer_crash_fails_closed(write, tmp_path, monkeypatch):
     def boom(self, source, path):
         raise RuntimeError("bug interne")
 
-    monkeypatch.setattr(scanner.PythonAnalyzer, "analyze", boom)
+    monkeypatch.setattr(scanner.PythonAnalyzer, "inspect", boom)
     with pytest.raises(ScanError, match=r"échec d'analyse de a\.py"):
         scan(tmp_path / "p")
 
@@ -190,11 +190,11 @@ def test_markdown_for_a_clean_project_is_short():
 
 def test_coverage_warnings_cover_every_category(write, tmp_path):
     write("p/broken.py", "def (:\n")
-    write("p/app.ts", "x")
+    write("p/app.go", "x")
     write("p/skipme/a.py", MD5)
     result = scan(tmp_path / "p", config=Config(exclude=["skipme"]))
     text = " | ".join(coverage_warnings(result))
-    assert "erreur de syntaxe" in text and "TypeScript (1)" in text and "non analysé" in text
+    assert "erreur de syntaxe" in text and "Go (1)" in text and "non analysé" in text
 
 
 def test_sarif_marks_suppressions_and_baseline_state(write, tmp_path):

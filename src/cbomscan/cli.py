@@ -88,6 +88,8 @@ def run(
     min_score: Annotated[int | None, typer.Option(
         "--min-score", min=0, max=100, help="Score d'hygiène minimal.")] = None,
     exclude: Annotated[list[str] | None, typer.Option("--exclude", help="Motif à exclure. Répétable.")] = None,
+    fail_on_incomplete: Annotated[bool, typer.Option(
+        "--fail-on-incomplete", help="Bloquer aussi quand une partie du projet n'a pas pu être analysée.")] = False,
     quiet_ok: Annotated[bool, typer.Option("--hide-ok", help="Masquer les actifs conformes au terminal.")] = False,
     web: Annotated[bool, typer.Option(
         "--serve", help="Ouvrir l'interface web locale. Le chemin indiqué est le seul dossier consultable.")] = False,
@@ -127,7 +129,7 @@ def run(
         config.exclude += exclude or []
         known = baseline_module.load(baseline_path) if baseline_path else None
         result = scan(target, config=config, tls_targets=tls, baseline=known,
-                      strict_pqc=strict_pqc, min_score=min_score)
+                      strict_pqc=strict_pqc, min_score=min_score, fail_on_incomplete=fail_on_incomplete)
         cbom_text = None
         if not no_cbom or html_path:
             cbom_text = cbom.render(result)
