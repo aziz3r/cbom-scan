@@ -6,7 +6,7 @@ import re
 
 from ..models import Finding, Severity
 from ..scanner import ScanResult
-from .common import clean, coverage_warnings, files_summary, location, score_text
+from .common import clean, coverage_warnings, files_summary, location, proof, score_text
 
 MARKER = "<!-- cbom-scan-report -->"
 MAX_ROWS = 30
@@ -19,13 +19,15 @@ def escape(value: str) -> str:
     return value.replace("@", "@⁠")
 
 
-def _rows(findings: list[Finding]) -> list[str]:
+def _rows(findings: list[Finding], executed: bool) -> list[str]:
     lines = ["| Gravité | Règle | Localisation | Actif | Recommandation |",
              "|---|---|---|---|---|"]
     for finding in findings[:MAX_ROWS]:
         lines.append(
             f"| {finding.severity.label} | {finding.rule_id} | {escape(location(finding))} "
-            f"| {escape(finding.asset.display_name)} | {escape(finding.recommendation)} |")
+            f"| {escape(finding.asset.display_name)}"
+            + (f" ({proof(finding)})" if executed and proof(finding) else "") +
+            f" | {escape(finding.recommendation)} |")
     if len(findings) > MAX_ROWS:
         lines.append(f"\n*… {len(findings) - MAX_ROWS} autre(s) dans le rapport complet.*")
     return lines
@@ -50,14 +52,14 @@ def render(result: ScanResult) -> str:
     if violations:
         title = ("Nouvelles violations bloquantes" if result.has_baseline
                  else "Violations bloquantes")
-        lines += [f"### {title}", "", *_rows(violations), ""]
+        lines += [f"### {title}", "", *_rows(violations, bool(result.runtime)), ""]
 
     warnings = [f for f in result.active if f not in violations and f.status == "new"
                 and f.severity not in {Severity.OK, Severity.INFO}]
     if warnings:
         title = "Autres nouvelles alertes (non bloquantes)" if result.has_baseline else "Avertissements"
         lines += [f"<details><summary>{title} : {len(warnings)}</summary>", ""]
-        lines += [*_rows(warnings), "", "</details>", ""]
+        lines += [*_rows(warnings, bool(result.runtime)), "", "</details>", ""]
 
     if result.has_baseline:
         existing = sum(1 for f in result.active

@@ -115,10 +115,12 @@ def evaluate(asset: Asset, config: Config, strict_pqc: bool = False) -> Finding:
     if severity == Severity.QUANTUM and asset.algorithm in {"RSA", "DSA", "DH"} and asset.key_size is None:
         classical = Classical.UNKNOWN
 
+    # Un nom repéré dans du texte n'est pas un usage établi : ni blocage, ni priorité.
+    textual = "textual" in asset.flags
     blocking = severity in BLOCKING
-    if strict_pqc and quantum == Quantum.VULNERABLE:
+    if strict_pqc and quantum == Quantum.VULNERABLE and not textual:
         blocking = True
-    priority = migration_priority(asset, config) if quantum == Quantum.VULNERABLE else None
+    priority = migration_priority(asset, config) if quantum == Quantum.VULNERABLE and not textual else None
     return Finding(
         asset=asset, rule_id=rule["id"], severity=severity, classical=classical,
         quantum=quantum, title=rule["title"], recommendation=recommendation,

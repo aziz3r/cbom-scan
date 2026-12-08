@@ -11,7 +11,7 @@ from typing import Protocol
 
 from . import baseline as baseline_module
 from . import dependencies, parallel
-from .analyzers import text_analyzer, tls
+from .analyzers import generic, text_analyzer, tls
 from .analyzers.containers import component_script, notebook_cells
 from .analyzers.java_analyzer import JavaAnalyzer
 from .analyzers.javascript_analyzer import JavaScriptAnalyzer
@@ -33,7 +33,11 @@ SOURCE_LANGUAGES = {".py": "Python", ".pyw": "Python", ".js": "JavaScript", ".js
                     ".mts": "TypeScript", ".cts": "TypeScript", ".java": "Java"}
 OTHER_LANGUAGES = {".kt": "Kotlin", ".go": "Go", ".rs": "Rust", ".c": "C/C++", ".cpp": "C/C++",
                    ".cs": "C#", ".rb": "Ruby", ".php": "PHP", ".swift": "Swift", ".scala": "Scala",
-                   ".dart": "Dart", ".m": "Objective-C"}
+                   ".dart": "Dart", ".m": "Objective-C", ".h": "C/C++", ".hpp": "C/C++", ".cc": "C/C++",
+                   ".cxx": "C/C++", ".mm": "Objective-C", ".kts": "Kotlin", ".groovy": "Groovy", ".pl": "Perl",
+                   ".pm": "Perl", ".lua": "Lua", ".ex": "Elixir", ".exs": "Elixir", ".ps1": "PowerShell",
+                   ".psm1": "PowerShell"}
+TEXT_SEARCH_RULE = "GN001"  # la désactiver coupe la recherche textuelle
 MAX_FILE_BYTES = 5_000_000
 MAX_TEXT_BYTES = 1_000_000  # recherche de secrets et de réglages dans les autres fichiers
 
@@ -86,6 +90,10 @@ class ScanResult:
             found.append(f"{sum(coverage.unsupported.values())} fichier(s) dans un langage non pris en charge")
         if coverage.network_errors:
             found.append("analyse réseau incomplète")
+        if coverage.runtime_problems:
+            found.append("exécution incomplète")
+        if self.runtime.get("not_executed"):
+            found.append(f"{self.runtime['not_executed']} usage(s) cryptographique(s) jamais exécuté(s)")
         if any("analyse de contexte limitée" in note for note in coverage.notes):
             found.append("contexte limité sur des fichiers très volumineux")
         return found
@@ -198,13 +206,15 @@ def scan(
     fail_on_incomplete: bool = False,
     runtime: list[Asset] | None = None,
     jobs: int | None = None,
+    runtime_problems: list[str] | None = None,
+    executed_lines: dict[str, set[int]] | None = None,
 ) -> ScanResult:
     started = time.perf_counter()
     config = config or Config()
     strict_pqc = strict_pqc or config.strict_pqc
     min_score = min_score if min_score is not None else config.min_score
     today = today or dt.date.today()
-    coverage = Coverage()
+    coverage = Coverage(text_search=TEXT_SEARCH_RULE not in config.disabled_rules)
     findings: list[Finding] = []
     python = PythonAnalyzer()
     javascript = JavaScriptAnalyzer()
@@ -246,9 +256,13 @@ def scan(
                             extra = text_analyzer.embedded_keys(content, relative)
                             if is_config:
                                 extra += text_analyzer.configuration(content, relative)
+                            if suffix in OTHER_LANGUAGES and coverage.text_search:
+                                extra += generic.inspect(content, relative, OTHER_LANGUAGES[suffix])
                             findings += _judge(extra, content, config, strict_pqc, today, coverage)
                     elif is_config:
                         coverage.skipped.append(f"{relative} (configuration trop volumineuse)")
+                    elif suffix in OTHER_LANGUAGES:
+                        coverage.skipped.append(f"{relative} (trop volumineux pour la recherche textuelle)")
                     continue
                 if size > limit:
                     coverage.skipped.append(f"{relative} (plus de {limit // 1_000_000} Mo)")
@@ -301,11 +315,13 @@ def scan(
     coverage.blind_spots = group_libraries(coverage.blind_spots)
     coverage.blind_spots += _unsupported_dependencies(coverage)
 
+    coverage.runtime_problems += runtime_problems or []
     summary: dict[str, int] = {}
     if runtime is not None:
-        only_runtime, summary = merge([f.asset for f in findings], runtime)
+        only_runtime, summary = merge([f.asset for f in findings], runtime, executed_lines)
         # Une alerte « inconnu » que l'exécution a identifiée est remplacée par le fait observé.
-        findings = [f for f in findings if "resolved-at-runtime" not in f.asset.flags]
+        # Une alerte bloquante n'est jamais effacée : le journal vient du programme observé.
+        findings = [f for f in findings if f.blocking or "resolved-at-runtime" not in f.asset.flags]
         findings += [evaluate(a, config, strict_pqc) for a in only_runtime]
 
     for endpoint in tls_targets or []:

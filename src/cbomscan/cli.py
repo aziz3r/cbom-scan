@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shlex
 import sys
 from enum import StrEnum
@@ -17,6 +18,7 @@ from . import baseline as baseline_module
 from .config import CONFIG_NAME, Config, ConfigError, load_config
 from .reporters import cbom, html, markdown, sarif, terminal
 from .reporters.common import result_dict
+from .runtime import execute as runtime_execute
 from .runtime import merge as runtime_merge
 from .scanner import ScanError, scan
 
@@ -41,6 +43,10 @@ def _version(value: bool) -> None:
 def _fail(message: str) -> NoReturn:
     Console(stderr=True, highlight=False).print(f"Erreur : {message}", markup=False)
     raise typer.Exit(EXIT_ERROR)
+
+
+def _announce(message: str) -> None:
+    Console(stderr=True, highlight=False).print(message, markup=False, style="dim")
 
 
 def _write(path: Path, content: str) -> None:
@@ -91,6 +97,17 @@ def run(
     exclude: Annotated[list[str] | None, typer.Option("--exclude", help="Motif à exclure. Répétable.")] = None,
     runtime_path: Annotated[Path | None, typer.Option(
         "--runtime", help="Observations de « cbom-trace » à croiser avec l'analyse statique.")] = None,
+    execute_command: Annotated[str | None, typer.Option(
+        "--execute", help="Commande à exécuter (par défaut, les tests sont détectés).")] = None,
+    static_only: Annotated[bool, typer.Option(
+        "--static-only", help="Lire sans rien exécuter (code inconnu). Le verdict reste « avec réserves ».")] = False,
+    sandbox: Annotated[str | None, typer.Option(
+        "--sandbox", help="Image Docker à utiliser (par défaut, préparée à partir de vos dépendances).")] = None,
+    no_sandbox: Annotated[bool, typer.Option(
+        "--no-sandbox", help="Exécuter sur cette machine, avec vos droits. Code de confiance uniquement.")] = False,
+    execute_timeout: Annotated[int, typer.Option(
+        "--execute-timeout", min=1, help="Durée maximale de l'exécution, en secondes.")] = (
+            runtime_execute.DEFAULT_TIMEOUT),
     jobs: Annotated[int | None, typer.Option(
         "--jobs", min=1, max=64, help="Processus d'analyse (automatique par défaut ; 1 : séquentiel).")] = None,
     fail_on_incomplete: Annotated[bool, typer.Option(
@@ -122,6 +139,16 @@ def run(
         _fail("--config et --no-config sont incompatibles")
     if target is not None and not target.exists():
         _fail(f"chemin introuvable : {target}")
+    # Demandée explicitement, une exécution impossible est une erreur ; sinon, une réserve.
+    explicit = execute_command is not None or sandbox is not None or no_sandbox
+    # La variable ne change que le comportement par défaut (tests, postes sans Docker).
+    static_only = static_only or (not explicit and os.environ.get("CBOM_STATIC_ONLY") == "1")
+    if sandbox and no_sandbox:
+        _fail("--sandbox et --no-sandbox sont incompatibles")
+    if explicit and (static_only or runtime_path):
+        _fail("--execute, --sandbox et --no-sandbox sont incompatibles avec --static-only et --runtime")
+    if explicit and (target is None or not target.is_dir()):
+        _fail("l'exécution exige un dossier de projet")
 
     try:
         if no_config:
@@ -133,17 +160,32 @@ def run(
             config = load_config(config_path)
         config.exclude += exclude or []
         known = baseline_module.load(baseline_path) if baseline_path else None
-        observed = None
+        events, problems, lines = None, [], None
         if runtime_path:
-            observed = [a for a in map(runtime_merge.to_asset, runtime_merge.load(runtime_path)) if a is not None]
+            events, lines = runtime_merge.load(runtime_path), runtime_merge.load_lines(runtime_path)
+        elif static_only:
+            problems = ["code lu seulement, rien n'a été exécuté"]
+        elif target is not None and target.is_dir():
+            try:
+                observation = runtime_execute.execute(
+                    target, execute_command, sandbox, execute_timeout, host=no_sandbox, announce=_announce)
+                events, problems, lines = observation.events, observation.problems, observation.lines
+            except runtime_execute.ExecutionError as error:
+                if explicit:
+                    raise
+                problems = [f"exécution impossible : {error}"]
+        elif target is not None:
+            problems = ["un fichier seul n'est pas exécuté : indiquez le dossier du projet"]
+        observed = None if events is None else [
+            a for a in map(runtime_merge.to_asset, events) if a is not None]
         result = scan(target, config=config, tls_targets=tls, baseline=known,
                       strict_pqc=strict_pqc, min_score=min_score, fail_on_incomplete=fail_on_incomplete,
-                      runtime=observed, jobs=jobs)
+                      runtime=observed, jobs=jobs, runtime_problems=problems, executed_lines=lines)
         cbom_text = None
         if not no_cbom or html_path:
             cbom_text = cbom.render(result)
     except (ConfigError, baseline_module.BaselineError, ScanError, cbom.CbomValidationError,
-            runtime_merge.RuntimeError_) as error:
+            runtime_merge.RuntimeError_, runtime_execute.ExecutionError) as error:
         _fail(str(error))
 
     if not no_cbom and cbom_text is not None:

@@ -10,7 +10,10 @@ contre un développeur malveillant : une analyse statique se contourne.
 
 | Garantie | Comment | Test |
 |---|---|---|
-| `cbom-scan` n'exécute pas le code analysé | Analyse syntaxique Tree-sitter, aucun import du projet | conception |
+| Par défaut, le code analysé ne tourne que dans un conteneur sans réseau, jamais sur la machine | Image préparée puis `--network none` ; la machine exige `--no-sandbox` | `test_by_default_tests_run_in_a_prepared_image_never_on_the_host` |
+| `--static-only` n'exécute rien ; le fichier du projet ne choisit pas la commande | Options de ligne de commande seulement | `test_a_configuration_file_cannot_ask_for_execution` |
+| `--sandbox` n'a ni réseau ni privilège, et ne modifie pas le projet | Conteneur Docker jetable, aucun montage | `test_sandbox_observes_without_network_nor_privileges` |
+| Une observation n'efface pas une alerte bloquante | Les alertes bloquantes sont conservées | `test_an_observation_never_erases_a_blocking_finding` |
 | Un dépôt hostile ne fait pas exécuter de commande par Git | `core.fsmonitor` et hooks neutralisés | `test_hostile_git_configuration_is_not_executed` |
 | Aucun code n'est sauté sur son seul nom de dossier | Décision fondée sur ce que Git suit | `test_source_in_a_folder_named_like_output_is_read` |
 | `cbom-trace` n'enregistre ni donnée, ni mot de passe, ni clé | Seuls algorithme, paramètres et ligne | `test_python_program_is_observed_without_recording_any_data` |
@@ -43,10 +46,20 @@ d'autres peuvent exister.
 
 ## L'analyse dynamique exécute du code
 
-`cbom-trace` lance la commande que vous lui donnez, avec vos droits. Il n'isole rien.
-Ne l'utilisez pas sur du code non fiable, et jamais dans une CI qui dispose de secrets
-pour une PR de fork. L'action GitHub ne le lance pas. Un programme peut aussi détecter
-les crochets et les contourner : l'observation n'est pas une preuve.
+`cbom-trace` et `--execute … --no-sandbox` lancent la commande avec vos droits, sans
+isolation. Ne les utilisez pas sur du code non fiable, et jamais dans une CI qui dispose
+de secrets pour une PR de fork. L'action GitHub ne les utilise jamais.
+
+**La préparation de l'image a accès au réseau** et lance le code d'installation des
+dépendances déclarées par le projet, y compris celles d'une Pull Request. Elle se fait
+dans un conteneur de construction, sans les secrets de la machine, mais ce code peut
+joindre le réseau. Pour un code inconnu, utilisez `--static-only`.
+
+Le conteneur limite les dégâts mais **n'est pas une frontière parfaite** : un conteneur
+partage le noyau de son hôte, et l'image choisie doit être digne de confiance.
+
+Le journal est écrit par le programme observé : il peut le falsifier, détecter les
+crochets ou les contourner. L'observation n'est pas une preuve.
 
 ## Cas des forks
 
@@ -57,9 +70,11 @@ cette limite en récupérant le code de la PR.
 
 ## Périmètre non couvert
 
-- les langages autres que Python, JavaScript, TypeScript et Java (comptés comme manque, non analysés) ;
-- pour JavaScript, TypeScript et Java : seules les API listées sont vues, sans suivi des valeurs entre fichiers ni entre fonctions ;
-- une bibliothèque importée par un chemin relatif (`require("../")`) n'est pas reconnue, et rien ne le signale ;
+- les langages autres que Python, JavaScript, TypeScript et Java : comptés comme manque et non analysés.
+  Seule une recherche textuelle de noms (`GN001`, jamais bloquante) y est faite ; elle se contourne
+  en construisant le nom ou en passant par un alias ;
+- pour JavaScript, TypeScript et Java : seules les API listées sont vues, avec un suivi limité des
+  valeurs entre fichiers (modules relatifs en JavaScript, constantes `static final` en Java) ;
 - les bibliothèques tierces appelées indirectement : seules les API reconnues
   sont vues. Python : `hashlib`, `hmac`, `cryptography`, PyCryptodome, pyOpenSSL,
   PyJWT, python-jose, `ssl`, `requests`, `httpx`, `bcrypt`, `argon2`, `random`.

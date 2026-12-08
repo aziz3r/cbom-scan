@@ -51,11 +51,45 @@ permet de comparer les trois états. Pour la régénérer :
 .venv/bin/python scripts/build_demo.py
 ```
 
-## Analyse dynamique (facultative)
+## Lire et exécuter
 
-Certains algorithmes ne sont connus qu'à l'exécution (variable d'environnement,
-configuration, appel construit). `cbom-trace` lance vos tests et relève
-l'algorithme, ses paramètres et la ligne, **sans aucune donnée ni clé** :
+Par défaut, `cbom-scan` **exécute les tests du projet**, puis lit tout le code, puis
+juge. Certains algorithmes ne sont connus qu'à l'exécution (variable
+d'environnement, configuration, appel construit), et la lecture montre ce que les
+tests n'ont pas touché.
+
+```bash
+.venv/bin/cbom-scan mon-projet
+```
+
+1. Les tests sont détectés (`pytest`, ou `npm test`) ; `--execute "commande"` les remplace.
+2. Pour Python, une image Docker est préparée à partir de vos dépendances, puis
+   réutilisée tant qu'elles ne changent pas. **Cette préparation utilise le réseau** et
+   lance le code d'installation des dépendances.
+3. Les tests tournent dans un conteneur **sans réseau**, sans privilège, sans dossier de
+   la machine monté, sur une copie jetable (ni `.git`, ni `.env`, ni environnement virtuel).
+4. Chaque résultat dit sur quoi il repose :
+
+| Preuve | Signification |
+|---|---|
+| observé à l'exécution | l'appel a eu lieu, avec cet algorithme |
+| lu, ligne exécutée | la ligne a tourné, mais l'appel n'est pas surveillé (Python) |
+| lu, jamais exécuté | écrit dans le code, aucun test ne l'a parcouru (Python) |
+| lu seulement | impossible de savoir si le code a tourné |
+
+Le verdict reste **« avec réserves »** si rien n'a pu être exécuté (pas de test, Docker
+absent, échec) ou si un usage cryptographique n'a jamais été exécuté.
+
+| Option | Effet |
+|---|---|
+| `--static-only` | ne rien exécuter, pour un code inconnu |
+| `--sandbox IMAGE` | utiliser votre image (elle doit contenir `python3` et les dépendances) |
+| `--no-sandbox` | exécuter sur votre machine, avec vos droits : code de confiance uniquement |
+
+La préparation automatique ne concerne que Python. Pour Node et Java, fournissez une
+image avec `--sandbox`. Les images `cbom-run:*` restent sur la machine.
+
+On peut aussi observer à part, puis croiser :
 
 ```bash
 .venv/bin/cbom-trace -o runtime.json -- pytest -q
@@ -66,7 +100,8 @@ l'algorithme, ses paramètres et la ligne, **sans aucune donnée ni clé** :
 ```
 
 Le rapport distingue ce qui est **confirmé**, ce que **seule l'exécution** a vu (les
-alertes « inconnu » correspondantes disparaissent) et ce qui n'a **pas été exécuté**.
+alertes « inconnu » correspondantes disparaissent ; **une alerte bloquante n'est jamais
+effacée**) et ce qui n'a **pas été exécuté**.
 
 | Langage | Mécanisme | Limites |
 |---|---|---|
@@ -74,10 +109,9 @@ alertes « inconnu » correspondantes disparaissent) et ce qui n'a **pas été e
 | Node (CommonJS et ES) | `NODE_OPTIONS=--require` | pas le navigateur |
 | Java | JDK Flight Recorder (21+) et agent (24+) | avant Java 24 : algorithme seul, sans mode ni taille de clé |
 
-> `cbom-trace` **exécute du code**, contrairement à `cbom-scan`. Uniquement sur du code
-> de confiance, jamais sur la Pull Request d'un inconnu avec des secrets disponibles.
-> Il ne voit que ce que vos tests exécutent : il complète l'analyse statique, il ne la
-> remplace pas.
+> L'exécution ne voit que ce que vos tests parcourent : elle complète la lecture, elle
+> ne la remplace pas, et elle ne prouve jamais qu'un projet est sûr. L'interface web
+> locale n'exécute jamais rien.
 
 ## Interface web locale
 
@@ -116,6 +150,11 @@ connecter : arrêtez-la après usage et ne l'exposez jamais sur un réseau
 | `--strict-pqc` | Bloquer aussi les usages vulnérables au quantique |
 | `--min-score N` | Seuil d'hygiène facultatif, appliqué à tout le dépôt |
 | `--runtime F` | Croiser avec les observations de `cbom-trace` |
+| `--execute CMD` | Commande à exécuter (détectée par défaut) |
+| `--static-only` | Ne rien exécuter |
+| `--sandbox IMAGE` | Image Docker à utiliser |
+| `--no-sandbox` | Exécuter sur cette machine |
+| `--execute-timeout S` | Durée maximale de l'exécution (900 s) |
 | `--jobs N` | Processus d'analyse (automatique au-delà de 300 fichiers ; 1 : séquentiel) |
 | `--fail-on-incomplete` | Bloquer aussi quand une partie du projet n'a pas pu être analysée |
 | `--config F` / `--no-config` | Configuration ([exemple](.cbomscan.example.yml)) |
@@ -160,6 +199,23 @@ réserves**, avec la liste. Le code de sortie reste 0, sauf avec
 La reconnaissance Python est la plus mûre. JavaScript et Java n'ont été mesurés
 que sur quatre bibliothèques ; TypeScript seulement sur des exemples.
 
+### Autres langages : recherche textuelle
+
+Kotlin, Go, Rust, C/C++, C#, Ruby, PHP, Swift, Scala, Dart, Objective-C, Groovy,
+Perl, Lua, Elixir et PowerShell **ne sont pas analysés**. Un filet de sécurité y
+cherche seulement des noms d'algorithmes risqués (MD5, SHA-1, DES, RC4, RSA,
+courbes elliptiques, anciens TLS, vérification de certificat désactivée), hors
+commentaires et phrases.
+
+- Chaque résultat (règle `GN001`) est **à vérifier** : il ne bloque pas, même avec
+  `--strict-pqc`, et ne compte dans aucun score.
+- Un nom présent n'est pas forcément un usage (déclaration, constante, table), et
+  un usage qui ne nomme pas l'algorithme échappe à la recherche.
+- Le verdict reste **validé avec réserves**.
+- Pour la couper : `disabled_rules: [GN001]`.
+
+Les autres types de fichiers (SQL, scripts shell…) ne sont pas fouillés.
+
 ### Exceptions
 
 Sur la ligne signalée, ou sur la ligne de commentaire juste au-dessus :
@@ -170,8 +226,8 @@ digest = hashlib.md5(payload).hexdigest()
 ```
 
 La raison est obligatoire. Une exception expirée ne s'applique plus. Les
-exceptions actives restent listées dans les rapports. Elles ne concernent que le
-code Python.
+exceptions actives restent listées dans les rapports. Le commentaire s'écrit avec
+`#` ou `//`.
 
 ## Contrôle de Pull Request
 

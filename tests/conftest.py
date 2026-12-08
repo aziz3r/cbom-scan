@@ -15,6 +15,12 @@ ROOT = Path(__file__).resolve().parent.parent
 EXAMPLES = ROOT / "examples"
 
 
+@pytest.fixture(autouse=True)
+def static_by_default(monkeypatch):
+    """Les tests n'exécutent un projet que lorsqu'ils le demandent."""
+    monkeypatch.setenv("CBOM_STATIC_ONLY", "1")
+
+
 @pytest.fixture
 def analyze():
     """Code source -> liste de jugements."""

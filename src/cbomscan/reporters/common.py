@@ -34,6 +34,20 @@ def status_text(result: ScanResult, finding: Finding) -> str:
     return "nouveau" if finding.status == "new" else "existant"
 
 
+def proof(finding: Finding) -> str:
+    """Sur quoi repose ce résultat. Vide pour un fichier ou un serveur."""
+    asset = finding.asset
+    if asset.source == "runtime" or "confirmed-at-runtime" in asset.flags:
+        return "observé à l'exécution"
+    if asset.source != "code":
+        return ""
+    if "line-executed" in asset.flags:
+        return "lu, ligne exécutée"
+    if "not-executed" in asset.flags:
+        return "lu, jamais exécuté"
+    return "lu seulement"
+
+
 def finding_dict(result: ScanResult, finding: Finding) -> dict[str, Any]:
     asset = finding.asset
     return {
@@ -49,6 +63,7 @@ def finding_dict(result: ScanResult, finding: Finding) -> dict[str, Any]:
         "symbol": clean(asset.symbol),
         "source": asset.source,
         "confirmed": "confirmed-at-runtime" in asset.flags,
+        "proof": proof(finding),
         "confidence": asset.confidence,
         "classical": finding.classical.value,
         "quantum": finding.quantum.value,
@@ -88,6 +103,7 @@ def result_dict(result: ScanResult) -> dict[str, Any]:
             "skipped": [clean(p) for p in coverage.skipped],
             "unsupported_languages": coverage.unsupported,
             "network_errors": [clean(p) for p in coverage.network_errors],
+            "runtime_problems": [clean(p) for p in coverage.runtime_problems],
             "notes": [clean(p) for p in coverage.notes],
         },
         "findings": [finding_dict(result, f) for f in result.findings],
@@ -113,7 +129,9 @@ def coverage_warnings(result: ScanResult) -> list[str]:
                         + ", ".join(coverage.skipped[:5]))
     if coverage.unsupported:
         listing = ", ".join(f"{name} ({count})" for name, count in sorted(coverage.unsupported.items()))
-        warnings.append(f"Langages non analysés : {listing}")
+        searched = " (seule une recherche textuelle de noms y a été faite)" if coverage.text_search else ""
+        warnings.append(f"Langages non analysés : {listing}{searched}")
     warnings += [f"Zone aveugle {b.path}:{b.line} : {b.reason}" for b in coverage.blind_spots]
+    warnings += [f"Exécution : {problem}" for problem in coverage.runtime_problems]
     warnings += coverage.network_errors + coverage.notes
     return [clean(w) for w in warnings]

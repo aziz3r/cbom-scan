@@ -200,3 +200,18 @@ Régressions trouvées sur les dépôts réels, avant publication, et corrigées
 - Node et Java **n'ont pas été essayés sur la suite d'un projet réel**.
 - Java : le mode et la taille de clé exigent Java 24 ou plus (agent) ; entre 21 et 23,
   seul l'algorithme est connu (Flight Recorder).
+
+## 8. Recherche textuelle dans les autres langages (`GN001`)
+
+Essayée sur du code déjà présent sur la machine (Ruby, Perl, C de PHP et d'OpenSSL,
+Rust de `cryptography`, C de PyCryptodome). Deux tirages d'environ 60 signalements,
+relus par l'auteur :
+
+- premier tirage : 3 noms faux (`ML-DSA` pris pour `DSA`, et `ManageDsaIT`) ;
+  la confusion avec `ML-DSA` est corrigée ;
+- second tirage : 1 erreur (`!= VERIFY_NONE`, une comparaison), corrigée ensuite.
+  Aucun tirage n'a été refait après cette dernière correction.
+
+« Nom exact » ne veut pas dire « usage » : dans ces bibliothèques, beaucoup de
+lignes sont des déclarations ou des constantes. **Les cas manqués n'ont pas été
+mesurés**, et Go, C#, Kotlin et Swift n'ont été vérifiés que sur des exemples.

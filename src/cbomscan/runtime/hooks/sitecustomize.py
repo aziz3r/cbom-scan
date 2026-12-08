@@ -5,6 +5,7 @@ Aucune donnée, aucun mot de passe, aucune clé. Un crochet ne lève jamais d'er
 et ne modifie pas le résultat de l'appel observé.
 """
 
+import atexit
 import functools
 import json
 import os
@@ -17,15 +18,70 @@ _SKIPPED = (os.sep + "site-packages" + os.sep, os.sep + "node_modules" + os.sep)
 _seen = set()
 
 
+def _project_path(name):
+    """Chemin relatif d'un fichier du projet, sinon None."""
+    if name.startswith("<"):
+        return None
+    path = os.path.realpath(name)
+    if not path.startswith(_ROOT) or any(part in path for part in _SKIPPED):
+        return None
+    return path[len(_ROOT):].replace(os.sep, "/")
+
+
+def _append(event):
+    with open(_OUTPUT, "a", encoding="utf-8") as handle:
+        handle.write(json.dumps(event, sort_keys=True) + "\n")
+
+
+def _install_line_tracking():
+    """Noter quelles lignes du projet ont réellement tourné (Python 3.12+).
+
+    Chaque ligne n'est signalée qu'une fois puis désactivée : le coût reste faible.
+    """
+    monitoring = getattr(sys, "monitoring", None)
+    if monitoring is None:
+        return
+    tool = next((number for number in (3, 4) if monitoring.get_tool(number) is None), None)
+    if tool is None:
+        return
+    paths, pending, count = {}, {}, [0]
+
+    def flush():
+        try:
+            for path in list(pending):
+                _append({"language": "Python", "path": path, "executed": sorted(pending.pop(path))})
+            count[0] = 0
+        except Exception:
+            pass
+
+    def on_line(code, line):
+        try:
+            name = code.co_filename
+            if name not in paths:
+                paths[name] = _project_path(name)
+            if paths[name] is not None:
+                pending.setdefault(paths[name], set()).add(line)
+                count[0] += 1
+                if count[0] >= 500:
+                    flush()
+        except Exception:
+            pass
+        return monitoring.DISABLE
+
+    monitoring.use_tool_id(tool, "cbom-trace")
+    monitoring.register_callback(tool, monitoring.events.LINE, on_line)
+    monitoring.set_events(tool, monitoring.events.LINE)
+    atexit.register(flush)
+    _append({"language": "Python", "tracking": "lines"})
+
+
 def _location():
     """Première ligne du projet dans la pile d'appels."""
     frame = sys._getframe(2)
     while frame is not None:
-        name = frame.f_code.co_filename
-        if not name.startswith("<"):
-            path = os.path.realpath(name)
-            if path.startswith(_ROOT) and not any(part in path for part in _SKIPPED):
-                return path[len(_ROOT):].replace(os.sep, "/"), frame.f_lineno
+        path = _project_path(frame.f_code.co_filename)
+        if path is not None:
+            return path, frame.f_lineno
         frame = frame.f_back
     return None
 
@@ -221,4 +277,8 @@ def _chain_next_sitecustomize():
 if _OUTPUT:
     _install_stdlib()
     sys.meta_path.insert(0, _AfterImport())
+    try:
+        _install_line_tracking()
+    except Exception:
+        pass
 _chain_next_sitecustomize()

@@ -2,6 +2,32 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
+## Non publié
+
+### Corrigé
+- **Une observation à l'exécution pouvait effacer une alerte bloquante** (`--runtime`) :
+  par exemple une clé RSA-1024 écrite dans le code, si une autre taille était observée
+  sur une ligne voisine.
+
+### Ajouté
+- **Lecture et exécution par défaut** : les tests sont détectés et lancés dans un
+  conteneur sans réseau, préparé automatiquement pour Python.
+- **Preuve de chaque résultat** : observé, ligne exécutée, jamais exécuté, lu seulement.
+- Options `--execute`, `--static-only`, `--sandbox`, `--no-sandbox`, `--execute-timeout` ;
+  entrées `execute` et `test-command` de l'action GitHub.
+
+### Changé
+- **`cbom-scan` exécute désormais le code du projet** (dans un conteneur). Pour retrouver
+  l'ancien comportement : `--static-only`, ou `execute: "false"` dans l'action.
+- Sans exécution réussie, ou avec un usage jamais exécuté, le verdict est « avec réserves »
+  (bloquant avec `--fail-on-incomplete`).
+- **Recherche textuelle dans les langages non analysés** (règle `GN001`) : les noms
+  d'algorithmes risqués sont signalés « à vérifier », sans bloquer ni compter dans les scores.
+- Les fichiers `.h`, `.hpp`, `.cc`, `.cxx`, `.mm`, `.kts`, Groovy, Perl, Lua, Elixir et
+  PowerShell sont désormais comptés comme non analysés. **Ils étaient invisibles** : un
+  projet qui en contient peut passer de « validé » à « validé avec réserves » (et être
+  bloqué avec `--fail-on-incomplete`).
+
 ## 1.3.0
 
 ### Ajouté

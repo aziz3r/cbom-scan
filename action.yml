@@ -13,6 +13,12 @@ inputs:
   fail-on-incomplete:
     description: "Bloquer aussi quand une partie du projet n'a pas pu être analysée"
     default: "false"
+  execute:
+    description: "Exécuter les tests dans un conteneur sans réseau (false : lecture seule)"
+    default: "true"
+  test-command:
+    description: "Commande de test (détectée par défaut)"
+    default: ""
   comment:
     description: "Publier ou mettre à jour un commentaire sur la Pull Request"
     default: "true"
@@ -57,6 +63,8 @@ runs:
         STRICT_PQC: ${{ inputs.strict-pqc }}
         MIN_SCORE: ${{ inputs.min-score }}
         FAIL_ON_INCOMPLETE: ${{ inputs.fail-on-incomplete }}
+        EXECUTE: ${{ inputs.execute }}
+        TEST_COMMAND: ${{ inputs.test-command }}
         BASE_SHA: ${{ github.event.pull_request.base.sha }}
         REPORT_DIR: ${{ runner.temp }}/cbom-reports
         ACTION_PATH: ${{ github.action_path }}

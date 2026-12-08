@@ -68,4 +68,6 @@ def pqc_score(findings: list[Finding]) -> int | None:
 
 
 def compute(findings: list[Finding]) -> Scores:
+    # La recherche textuelle ne prouve aucun usage : elle ne compte dans aucun score.
+    findings = [f for f in findings if "textual" not in f.asset.flags]
     return Scores(hygiene=hygiene_score(findings), pqc=pqc_score(findings))

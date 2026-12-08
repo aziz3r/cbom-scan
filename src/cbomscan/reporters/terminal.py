@@ -11,7 +11,7 @@ from rich.text import Text
 from .. import __version__
 from ..models import Severity
 from ..scanner import ScanResult
-from .common import clean, coverage_warnings, files_summary, location, score_text, status_text
+from .common import clean, coverage_warnings, files_summary, location, proof, score_text, status_text
 
 STYLES = {
     Severity.CRITICAL: "bold red", Severity.HIGH: "red", Severity.MEDIUM: "dark_orange",
@@ -53,6 +53,8 @@ def render(result: ScanResult, console: Console, show_all: bool = True) -> None:
             style = STYLES[finding.severity]
             asset = Text(clean(finding.asset.display_name), style="bold")
             asset.append(f"\nusage : {finding.asset.usage}", style="dim")
+            if result.runtime and proof(finding):
+                asset.append(f"\n{proof(finding)}", style="cyan")
             where = Text(location(finding))
             status = status_text(result, finding)
             if status:
@@ -72,7 +74,9 @@ def render(result: ScanResult, console: Console, show_all: bool = True) -> None:
             status = status_text(result, finding)
             console.print(Text(
                 f"{finding.severity.label} {finding.rule_id}  {location(finding)}"
-                + (f"  [{status}]" if status else ""), style=STYLES[finding.severity]))
+                + (f"  [{status}]" if status else "")
+                + (f"  ({proof(finding)})" if result.runtime and proof(finding) else ""),
+                style=STYLES[finding.severity]))
             console.print(Text(f"  {clean(finding.asset.display_name)} — {finding.recommendation}"))
 
     console.print(Text("Hygiène actuelle   ").append_text(_bar(result.scores.hygiene)))
@@ -82,7 +86,8 @@ def render(result: ScanResult, console: Console, show_all: bool = True) -> None:
         r = result.runtime
         console.print(Text(
             f"Exécution : {r['confirmed']} actif(s) confirmé(s), {r['only_runtime']} apporté(s) par "
-            f"l'exécution ({r['resolved']} inconnue(s) levée(s)), {r['not_executed']} non exécuté(s).",
+            f"l'exécution ({r['resolved']} inconnue(s) levée(s)), {r['line_executed']} sur une ligne exécutée, "
+            f"{r['not_executed']} jamais exécuté(s), {r['untraced']} impossible(s) à suivre.",
             style="cyan"))
     if result.gate.passed:
         if result.verdict == "partial":

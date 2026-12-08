@@ -13,8 +13,18 @@
 # Les références indiquent l'origine de la règle. Les seuils sont des choix de
 # cette politique : vérifiez-les avant tout usage réglementaire.
 
-version: "1.0"
+version: "1.1"
 rules:
+  # ── Recherche textuelle (langages sans analyseur) ────────────────────────
+  # En tête : un nom repéré dans du texte ne doit jamais bloquer.
+  - id: GN001
+    title: Nom d'algorithme risqué repéré par recherche textuelle
+    severity: review
+    classical: unknown
+    when: {flag: textual}
+    recommendation: "Ce langage n'est pas analysé : ouvrir la ligne et confirmer l'usage à la main."
+    reference: "Limite de l'outil"
+
   # ── Contextes qui neutralisent une alerte ────────────────────────────────
   - id: IN001
     title: Hachage déclaré hors usage de sécurité
