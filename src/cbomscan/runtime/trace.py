@@ -22,6 +22,7 @@ HOOKS = Path(__file__).parent / "hooks"
 JFR_EVENTS = ("jdk.SecurityProviderService", "jdk.TLSHandshake")
 FORMAT = 1
 MINIMUM_JAVA = 21  # l'événement jdk.SecurityProviderService manque aux anciens JDK
+AGENT_JAVA = 24  # l'agent (mode et taille de clé) utilise l'API java.lang.classfile
 
 
 def environment(directory: Path, root: Path) -> dict[str, str]:
@@ -35,6 +36,8 @@ def environment(directory: Path, root: Path) -> dict[str, str]:
         f"{event}#enabled=true,{event}#stackTrace=true" for event in JFR_EVENTS)
     if " " not in str(directory):  # JAVA_TOOL_OPTIONS ne permet pas de protéger les espaces
         options = f"-Xlog:jfr*=off -XX:StartFlightRecording:{recording}"
+        if agent := build_agent(directory):
+            options += f" -javaagent:{agent}"
         env["JAVA_TOOL_OPTIONS"] = f"{env.get('JAVA_TOOL_OPTIONS', '')} {options}".strip()
     return env
 
@@ -65,6 +68,24 @@ def java_major_version() -> int | None:
     done = subprocess.run([java, "-version"], capture_output=True, text=True, timeout=60)  # noqa: S603
     found = re.search(r'version "(\d+)', done.stderr)
     return int(found.group(1)) if found else None
+
+
+def build_agent(directory: Path) -> Path | None:
+    """Compile l'agent sur ce poste ; None si Java est trop ancien ou la compilation échoue."""
+    javac, jar = shutil.which("javac"), shutil.which("jar")
+    if javac is None or jar is None or (java_major_version() or 0) < AGENT_JAVA:
+        return None
+    classes = directory / "agent-classes"
+    manifest = directory / "agent-manifest.txt"
+    manifest.write_text("Premain-Class: cbom.CbomAgent\nCan-Retransform-Classes: true\n"
+                        "Boot-Class-Path: cbom-agent.jar\n", encoding="ascii")
+    output = directory / "cbom-agent.jar"
+    for command in ([javac, "-d", str(classes), str(HOOKS / "CbomAgent.java")],
+                    [jar, "--create", "--file", str(output), "--manifest", str(manifest), "-C", str(classes), "."]):
+        done = subprocess.run(command, capture_output=True, timeout=180)  # noqa: S603
+        if done.returncode != 0:
+            return None
+    return output
 
 
 def java_sources(root: Path) -> dict[str, str]:
@@ -98,6 +119,22 @@ def java_events(recording: dict[str, Any], sources: dict[str, str]) -> list[dict
     return events
 
 
+def _locate_agent_events(events: list[dict[str, Any]], root: Path) -> list[dict[str, Any]]:
+    """L'agent Java donne un nom de classe : on le traduit en fichier du projet."""
+    if not any("class" in e for e in events):
+        return events
+    sources = java_sources(root)
+    located = []
+    for event in events:
+        if "class" not in event:
+            located.append(event)
+            continue
+        name = str(event.pop("class")).replace(".", "/").split("$")[0]
+        if name in sources:
+            located.append({**event, "path": sources[name]})
+    return located
+
+
 def collect(directory: Path, root: Path) -> tuple[list[dict[str, Any]], list[str]]:
     events: list[dict[str, Any]] = []
     notes: list[str] = []
@@ -108,6 +145,8 @@ def collect(directory: Path, root: Path) -> tuple[list[dict[str, Any]], list[str
                 events.append(json.loads(line))
             except ValueError:
                 continue
+    events = _locate_agent_events(events, root)
+    from_agent = {(e["path"], e["line"], e["service"]) for e in events if e.get("language") == "Java"}
     recordings = sorted(directory.glob("jfr-*.jfr"))
     if recordings:
         binary = jfr_binary()
@@ -120,7 +159,9 @@ def collect(directory: Path, root: Path) -> tuple[list[dict[str, Any]], list[str
                     [binary, "print", "--json", "--events", ",".join(JFR_EVENTS), str(recording)],
                     capture_output=True, text=True, timeout=300)
                 try:
-                    events += java_events(json.loads(done.stdout), sources)
+                    # L'agent est plus précis : ses lignes remplacent celles de Flight Recorder.
+                    events += [e for e in java_events(json.loads(done.stdout), sources)
+                               if (e["path"], e["line"], e.get("service")) not in from_agent]
                 except ValueError:
                     notes.append(f"enregistrement Java illisible : {recording.name}")
     if recordings and (major := java_major_version()) is not None and major < MINIMUM_JAVA:

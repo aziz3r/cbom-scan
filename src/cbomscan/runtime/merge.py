@@ -86,11 +86,14 @@ def to_asset(event: dict[str, Any]) -> Asset | None:
         if service == "MessageDigest":
             digest = hash_name(raw)
             return Asset(digest, **common) if digest else None
+        if service == "KeyGenerator":
+            secret = CIPHERS.get(upper)
+            return Asset(secret, key_size=size, usage="encryption", **common) if secret else None
         if service in {"KeyPairGenerator", "KeyAgreement", "Signature"}:
             family = upper.split("WITH")[-1] if "WITH" in upper else upper
             if family in KEY_ALGORITHMS:
                 algorithm, usage = KEY_ALGORITHMS[family]
-                return Asset(algorithm, usage="signature" if service == "Signature" else usage, **common)
+                return Asset(algorithm, key_size=size, usage="signature" if service == "Signature" else usage, **common)
             return Asset("ECDSA", usage="signature", **common) if family == "ECDSA" else None
         return None
     if api == "TLS" or raw.startswith(("TLSv", "SSLv")):

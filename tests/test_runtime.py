@@ -78,8 +78,25 @@ def test_java_program_through_flight_recorder(tmp_path):
     (tmp_path / "Main.java").write_text(JAVA)
     subprocess.run(["javac", "-d", str(tmp_path / "classes"), str(tmp_path / "Main.java")], check=True)
     _, events = observe(tmp_path, ["java", "-cp", str(tmp_path / "classes"), "Main"])
-    # Le fournisseur Java ne reçoit que l'algorithme de base : le mode (ECB) reste du ressort du statique.
-    assert {(6, "MD5"), (7, "DES"), (8, "HMAC-SHA-1")} <= places(events)
+    # Flight Recorder seul ne donne que « DES » ; avec l'agent (Java 24+), le mode est connu.
+    cipher = "DES-ECB" if (trace.java_major_version() or 0) >= trace.AGENT_JAVA else "DES"
+    assert {(6, "MD5"), (7, cipher), (8, "HMAC-SHA-1")} <= places(events)
+
+
+@pytest.mark.skipif(shutil.which("javac") is None or (trace.java_major_version() or 0) < trace.AGENT_JAVA,
+                    reason="JDK 24 ou plus requis pour l'agent")
+def test_java_agent_gives_mode_and_key_size(tmp_path):
+    """Valeurs venant de l'extérieur : seul le programme en marche les connaît."""
+    (tmp_path / "Main.java").write_text(
+        'import java.security.*;\nimport javax.crypto.*;\npublic class Main {\n'
+        '  public static void main(String[] a) throws Exception {\n'
+        '    Cipher.getInstance(a.length > 0 ? a[0] : "DES/ECB/PKCS5Padding");\n'
+        '    KeyPairGenerator g = KeyPairGenerator.getInstance("RSA");\n    g.initialize(Integer.parseInt("1024"));\n'
+        '    KeyGenerator k = KeyGenerator.getInstance("AES");\n    k.init(Integer.parseInt("128"));\n  }\n}\n')
+    subprocess.run(["javac", "-d", str(tmp_path / "classes"), str(tmp_path / "Main.java")], check=True)
+    _, events = observe(tmp_path, ["java", "-cp", str(tmp_path / "classes"), "Main"])
+    assert {(5, "DES-ECB"), (7, "RSA-1024"), (9, "AES-128")} <= places(events)
+    assert not any(e["line"] == 5 and e["algorithm"] == "DES" for e in events)  # pas de doublon sans mode
 
 
 def test_tracing_does_not_change_program_behaviour(tmp_path):
