@@ -72,7 +72,7 @@ alertes « inconnu » correspondantes disparaissent) et ce qui n'a **pas été e
 |---|---|---|
 | Python | crochets chargés au démarrage | un nom importé avant les crochets n'est pas vu |
 | Node (CommonJS et ES) | `NODE_OPTIONS=--require` | pas le navigateur |
-| Java | JDK Flight Recorder (JDK 21+) | algorithme sans le mode ni la taille de clé |
+| Java | JDK Flight Recorder (21+) et agent (24+) | avant Java 24 : algorithme seul, sans mode ni taille de clé |
 
 > `cbom-trace` **exécute du code**, contrairement à `cbom-scan`. Uniquement sur du code
 > de confiance, jamais sur la Pull Request d'un inconnu avec des secrets disponibles.
@@ -115,6 +115,8 @@ connecter : arrêtez-la après usage et ne l'exposez jamais sur un réseau
 | `--write-baseline F` puis `--baseline F` | Accepter la dette actuelle, bloquer la nouvelle |
 | `--strict-pqc` | Bloquer aussi les usages vulnérables au quantique |
 | `--min-score N` | Seuil d'hygiène facultatif, appliqué à tout le dépôt |
+| `--runtime F` | Croiser avec les observations de `cbom-trace` |
+| `--jobs N` | Processus d'analyse (automatique au-delà de 300 fichiers ; 1 : séquentiel) |
 | `--fail-on-incomplete` | Bloquer aussi quand une partie du projet n'a pas pu être analysée |
 | `--config F` / `--no-config` | Configuration ([exemple](.cbomscan.example.yml)) |
 | `--exclude MOTIF`, `--hide-ok` | Filtrage |
@@ -244,14 +246,17 @@ Médiane de 3 analyses sur un Mac ARM **très chargé**, aux commits figés
 
 | Dépôt | Fichiers Python | Certificats et clés | Analyse |
 |---|--:|--:|--:|
-| PyJWT | 26 | 9 | 0,42 s |
-| Flask | 83 | 0 | 0,80 s |
-| Paramiko | 70 | 26 | 1,10 s |
-| cryptography | 245 | 1 338 | 4,81 s |
-| PyCryptodome | 264 | 246 | 5,89 s |
-| Django | 2 943 | 0 | 29,65 s |
+| PyJWT | 26 | 9 | 0,38 s |
+| Flask | 83 | 0 | 0,63 s |
+| Paramiko | 70 | 26 | 0,96 s |
+| cryptography | 245 | 1 338 | 4,30 s |
+| PyCryptodome | 264 | 246 | 4,66 s |
+| Django | 2 943 | 0 | 12 à 24 s |
 
-La génération et la validation du CBOM s'ajoutent à ce temps (jusqu'à 9 s).
+L'analyse de Django est répartie sur 8 processus : **12 s** quand le processeur est
+disponible, mais aucun gain (21 à 24 s) quand la machine est saturée par ailleurs.
+
+La génération et la validation du CBOM s'ajoutent à ce temps (jusqu'à 7 s).
 
 **Qualité** ([méthode, réserves et limites](benchmarks/REVIEW.md)) :
 
@@ -261,10 +266,12 @@ La génération et la validation du CBOM s'ajoutent à ce temps (jusqu'à 9 s).
   Python 98,5 % (8 dépôts, 3 127 références), JavaScript et Java 99,8 % (4 dépôts,
   461 références). Ces dépôts sont des bibliothèques observées pendant le
   développement : ne l'attendez pas sur n'importe quel projet ;
-- **précision non remesurée sur cette version**. Dernières relectures manuelles, non
-  indépendantes : algorithme exact sur 60 alertes Python (1.1) et JavaScript/Java
-  (1.2, avec 2 variantes fausses, corrigées) ; environ 7 % de gravités contestables ;
-- **TypeScript et l'analyse dynamique** ne sont vérifiés que sur des exemples.
+- **précision** : sur 90 alertes tirées au hasard, le fait annoncé est exact dans les
+  90 cas, avec 3 gravités contestables. Relecture non indépendante, échantillon fait
+  surtout de tests de bibliothèques ;
+- **analyse dynamique** essayée sur la suite réelle de PyJWT (résultats des tests
+  inchangés, 21 usages supplémentaires vus). Node et Java, et TypeScript en statique,
+  ne sont vérifiés que sur des exemples.
 
 **Aucun outil de ce type n'est sans erreur.** Relisez les alertes et les zones aveugles.
 

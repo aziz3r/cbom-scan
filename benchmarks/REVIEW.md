@@ -167,10 +167,19 @@ Les réserves de la section 6 demeurent : bibliothèques, et dépôts observés 
 développement. **Ces chiffres sont un plancher sur ces dépôts, pas une promesse sur le
 vôtre.**
 
-**La précision n'a pas été remesurée** depuis les versions 1.1 (Python) et 1.2
-(JavaScript, Java). La 1.3 ajoute des alertes (clés écrites dans les fichiers, appels
-`jsonwebtoken` désormais reconnus, dont beaucoup « à vérifier ») qui n'ont pas été
-relues par échantillon.
+### Précision sur la 1.3.0
+
+90 alertes tirées au hasard (graine 77), 45 sur les 8 dépôts Python (parmi 4 713) et
+45 sur les 4 dépôts JavaScript et Java (parmi 684), certificats exclus.
+
+| Échantillon | Fait annoncé exact | Gravité contestable |
+|---|--:|--:|
+| Python | 45/45 | 0 |
+| JavaScript et Java | 45/45 | 3 (SHA-1 d'identifiants Git, imposé par ce format) |
+
+**Réserves :** relecture faite par l'auteur de l'outil ; échantillon dominé par les
+tests de bibliothèques cryptographiques, où les algorithmes sont écrits en clair. La
+précision sur une application ordinaire reste à mesurer par quelqu'un d'autre.
 
 Régressions trouvées sur les dépôts réels, avant publication, et corrigées :
 
@@ -181,7 +190,13 @@ Régressions trouvées sur les dépôts réels, avant publication, et corrigées
 
 ### Analyse dynamique
 
-Vérifiée par `tests/test_runtime.py` sur de petits programmes écrits pour l'occasion
-(algorithme venant d'une variable d'environnement, `getattr` construit, modules ES,
-Java). **Elle n'a pas été essayée sur les tests d'un projet réel**, car cela revient à
-exécuter du code tiers.
+- Sur de petits programmes (`tests/test_runtime.py`) : algorithme venant d'une variable
+  d'environnement, `getattr` construit, modules ES, Java avec mode et taille de clé.
+- **Sur la suite de tests réelle de PyJWT**, dans un conteneur sans réseau : résultat des
+  tests identique avec et sans traceur (473 réussis, 4 ignorés) ; 62 événements,
+  19 actifs confirmés, 21 usages apportés par l'exécution, 2 inconnues levées,
+  165 actifs statiques non confirmés.
+- Sur la suite de `cbom-scan` : 630 tests réussis sous traçage.
+- Node et Java **n'ont pas été essayés sur la suite d'un projet réel**.
+- Java : le mode et la taille de clé exigent Java 24 ou plus (agent) ; entre 21 et 23,
+  seul l'algorithme est connu (Flight Recorder).

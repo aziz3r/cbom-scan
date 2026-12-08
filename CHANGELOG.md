@@ -17,6 +17,10 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
   du code pouvait échapper au contrôle et le projet être « validé ».
 - Les fichiers minifiés sont analysés.
 
+- Java : mode et taille de clé relevés à l'exécution (Java 24+).
+- Analyse en parallèle des grands projets (`--jobs`) : Django en 12 s avec un processeur
+  disponible, sans gain sur une machine saturée.
+
 ### Changé
 - Taille maximale d'un fichier : 5 Mo (`max_file_mb`).
 
