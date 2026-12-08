@@ -25,9 +25,8 @@ transmise, qui est celle que l'outil signale. Cinq nouveaux cas, toujours manqu�
 ont été ajoutés : nom construit par concaténation, fonction renvoyée par une
 fonction, élément de liste, attribut d'un autre objet, variable de boucle.
 
-**JavaScript, TypeScript et Java** ne sont vérifiés que par ce corpus et par les
-verdicts figés de `tests/test_other_languages.py`. Aucune mesure sur des dépôts
-réels : leur précision et leur rappel sont **inconnus**.
+JavaScript et Java ont en plus été mesurés sur du code réel (section 6). TypeScript
+n'est vérifié que par des exemples.
 
 ## 2. Rappel Python sur du code réel, contre un détecteur de référence indépendant
 
@@ -106,4 +105,52 @@ fonction qui implémente une dérivation de clé.
 - la comparaison chiffrée avec [CBOMkit](https://github.com/cbomkit/cbomkit) ;
 - le comportement sur des projets applicatifs réels de grande taille autres que
   Flask et Django ;
-- tout ce qui concerne JavaScript, TypeScript et Java sur du code réel.
+- TypeScript sur du code réel ; des **applications** JavaScript ou Java réelles ;
+
+## 6. JavaScript et Java sur du code réel
+
+```bash
+python benchmarks/oracle_polyglot.py --repos <dossier> --misses 40
+```
+
+Détecteur de référence indépendant (analyse lexicale puis motifs, sans Tree-sitter),
+sur quatre dépôts : `auth0/node-jsonwebtoken` (`b924272`), `brix/crypto-js`
+(`ac34a5a`), `jwtk/jjwt` (`fb71496`), `apache/commons-codec` (`ae4d4f3`).
+
+| Dépôt | Références | Avant correction | Après |
+|---|--:|--:|--:|
+| commons-codec | 108 | 8,3 % | 100 % |
+| crypto-js | 204 | 0 % | 100 % |
+| jjwt | 8 | 100 % | 100 % |
+| node-jsonwebtoken | 141 | 4,3 % | 4,3 % |
+| **Total** | **461** | **5,0 %** | **70,7 %** |
+
+**La première mesure était de 5 %**, alors que tous les exemples écrits pour l'outil
+réussissaient. C'est la meilleure illustration de la faiblesse d'un corpus maison.
+
+- **node-jsonwebtoken** teste la bibliothèque par `require('../')` : l'outil ne peut pas
+  savoir que ce chemin désigne `jsonwebtoken`. En réécrivant cette seule ligne dans
+  une copie, comme le ferait un projet utilisateur, le rappel est de **99,3 %**
+  (140 sur 141 ; le manqué est un appel à la bibliothèque `jws`).
+- Les 100 % portent sur les **motifs du détecteur de référence**, et les corrections
+  ont été faites en regardant ces mêmes dépôts : ils ne valent pas pour du code neuf.
+- jjwt n'offre que 8 références, car il appelle la JCA à travers ses propres
+  utilitaires (`JcaTemplate`), que l'outil signale comme algorithmes non résolus.
+
+Défauts trouvés et corrigés : `CryptoJS` global non reconnu ; classe d'un même paquet
+Java ignorée ; 1 245 zones aveugles dues à une bibliothèque qui s'importe elle-même
+(16 désormais, et une bibliothèque non analysée compte une fois) ; **3DES-ECB classé
+« élevée » au lieu de « critique »**, dans les quatre langages.
+
+### Précision
+
+60 alertes tirées au hasard (graine 11) parmi 492 : la famille d'algorithme était
+exacte dans les 60 cas, la variante dans 58 (`CryptoJS.SHA3` avec `outputLength` 224
+ou 256 annoncé 512, corrigé). La relecture a aussi révélé que le chiffrement par mot
+de passe de CryptoJS, qui dérive la clé avec MD5, n'était pas signalé (corrigé quand
+le mot de passe est une chaîne constante). L'échantillon est dominé par les tests de
+deux bibliothèques : il ne dit rien de la précision sur une application.
+
+Note : `CryptoJS.SHA3` implémente Keccak d'origine, qui diffère du SHA-3 normalisé
+(FIPS 202). L'outil le nomme `SHA3`.
+

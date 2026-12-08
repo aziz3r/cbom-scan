@@ -49,6 +49,7 @@ cette limite en récupérant le code de la PR.
 
 - les langages autres que Python, JavaScript, TypeScript et Java (comptés comme manque, non analysés) ;
 - pour JavaScript, TypeScript et Java : seules les API listées sont vues, sans suivi des valeurs entre fichiers ni entre fonctions ;
+- une bibliothèque importée par un chemin relatif (`require("../")`) n'est pas reconnue, et rien ne le signale ;
 - les bibliothèques tierces appelées indirectement : seules les API reconnues
   sont vues. Python : `hashlib`, `hmac`, `cryptography`, PyCryptodome, pyOpenSSL,
   PyJWT, python-jose, `ssl`, `requests`, `httpx`, `bcrypt`, `argon2`, `random`.

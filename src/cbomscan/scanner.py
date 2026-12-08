@@ -19,7 +19,7 @@ from .analyzers.javascript_analyzer import JavaScriptAnalyzer
 from .analyzers.pki import PKI_SUFFIXES, analyze_pki
 from .analyzers.python_analyzer import PythonAnalyzer
 from .config import Config
-from .models import Analysis, Coverage, Finding
+from .models import Analysis, BlindSpot, Coverage, Finding
 from .policy import evaluate
 from .scoring import Scores, compute
 
@@ -108,6 +108,22 @@ def _excluded(relative: str, patterns: list[str]) -> bool:
         if fnmatch(relative, pattern) or relative == trimmed or relative.startswith(trimmed + "/"):
             return True
     return False
+
+
+def group_libraries(spots: list[BlindSpot]) -> list[BlindSpot]:
+    """Une bibliothèque non analysée importée par 400 fichiers reste une seule zone aveugle."""
+    files: Counter[str] = Counter(s.reason for s in spots if s.reason.startswith("bibliothèque"))
+    grouped: list[BlindSpot] = []
+    seen: set[str] = set()
+    for spot in spots:
+        if not spot.reason.startswith("bibliothèque"):
+            grouped.append(spot)
+        elif spot.reason not in seen:
+            seen.add(spot.reason)
+            count = files[spot.reason]
+            suffix = f" ({count} fichiers)" if count > 1 else ""
+            grouped.append(BlindSpot(spot.path, spot.line, spot.reason + suffix))
+    return grouped
 
 
 def iter_files(root: Path, exclude: list[str], coverage: Coverage) -> Iterator[tuple[Path, str]]:
@@ -211,6 +227,8 @@ def scan(
                 assets, notes = analyze_pki(data, relative, suffix)
                 coverage.notes += notes
                 findings += [evaluate(a, config, strict_pqc) for a in assets]
+
+    coverage.blind_spots = group_libraries(coverage.blind_spots)
 
     for endpoint in tls_targets or []:
         assets, notes, errors = tls.inspect(endpoint)

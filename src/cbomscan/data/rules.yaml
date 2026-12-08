@@ -156,14 +156,6 @@ rules:
     recommendation: "Utiliser AES-256-GCM ou ChaCha20-Poly1305."
     reference: "NIST SP 800-131A ; RFC 7465"
 
-  - id: CR013
-    title: Chiffrement déprécié (bloc de 64 bits)
-    severity: high
-    classical: weak
-    when: {algorithm: [3DES, Blowfish, CAST5, IDEA]}
-    recommendation: "Utiliser AES-256-GCM ou ChaCha20-Poly1305."
-    reference: "NIST SP 800-131A ; attaque Sweet32"
-
   - id: CR004
     title: Mode ECB, la structure des données reste visible
     severity: critical
@@ -171,6 +163,14 @@ rules:
     when: {mode: [ECB]}
     recommendation: "Utiliser un mode authentifié : AES-256-GCM."
     reference: "NIST SP 800-38A"
+
+  - id: CR013
+    title: Chiffrement déprécié (bloc de 64 bits)
+    severity: high
+    classical: weak
+    when: {algorithm: [3DES, Blowfish, CAST5, IDEA]}
+    recommendation: "Utiliser AES-256-GCM ou ChaCha20-Poly1305."
+    reference: "NIST SP 800-131A ; attaque Sweet32"
 
   - id: RV002
     title: Mode de chiffrement sans authentification intégrée

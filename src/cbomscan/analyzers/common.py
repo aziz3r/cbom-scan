@@ -28,6 +28,7 @@ HASH_ALIASES = {
     "sha256": "SHA-256", "sha384": "SHA-384", "sha512": "SHA-512", "sha512256": "SHA-512/256",
     "sha512224": "SHA-512/224", "sha3224": "SHA3-224", "sha3256": "SHA3-256", "sha3384": "SHA3-384",
     "sha3512": "SHA3-512", "shake128": "SHAKE128", "shake256": "SHAKE256",
+    "shake128256": "SHAKE128", "shake256512": "SHAKE256",  # commons-codec : shake128_256
 }
 
 

@@ -65,12 +65,16 @@ class _Tree(SourceTree):
         self.imports: dict[str, str] = {}
         self.wildcards: set[str] = set()
         self.local_classes: set[str] = set()
+        self.package = ""
         self.imported: set[str] = set()
         super().__init__(root)
 
     def declare(self, node: Node, scope: Scope, inner: Scope) -> None:
         kind = node.type
-        if kind == "import_declaration":
+        if kind == "package_declaration":
+            names = [c for c in node.named_children if c.type in {"scoped_identifier", "identifier"}]
+            self.package = text(names[0]) if names else ""
+        elif kind == "import_declaration":
             names = [c for c in node.named_children if c.type in {"scoped_identifier", "identifier"}]
             if not names:
                 return
@@ -109,7 +113,8 @@ class _Tree(SourceTree):
             return None
         if simple in self.imports:
             return simple if self.imports[simple] == f"{package}.{simple}" else None
-        return simple if package in self.wildcards else None
+        # Importé par « * », ou visible parce que le fichier appartient au même paquet.
+        return simple if package in self.wildcards or package == self.package else None
 
     def value(self, node: Node | None, depth: int = 0) -> Any:
         if node is None or depth > MAX_DEPTH:
@@ -193,6 +198,8 @@ class _Run:
                 self.on_field(node)
         for package in sorted(self.t.imported):
             for unsupported in UNSUPPORTED_PACKAGES:
+                if self.t.package == unsupported or self.t.package.startswith(unsupported + "."):
+                    continue  # la bibliothèque elle-même : ses imports internes ne disent rien
                 if package == unsupported or package.startswith(unsupported + "."):
                     self.out.blind(None, f"bibliothèque non analysée : {unsupported}")
                     break
@@ -261,6 +268,8 @@ class _Run:
             self.get_instance(node, cls, args)
         elif cls == "DigestUtils":
             lower = name.lower().removesuffix("hex").removesuffix("asbytes")
+            if lower.startswith("get") and lower.endswith("digest"):  # getSha1Digest()
+                lower = lower[3:-6]
             digest = hash_name(lower)
             if digest:
                 self.out.emit(node, digest, usage=self.hash_usage(node, args), symbol=f"DigestUtils.{name}")

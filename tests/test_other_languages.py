@@ -253,6 +253,37 @@ JAVA += [
      [], 1),
 ]
 
+# ── Motifs trouvés sur du code réel (crypto-js, commons-codec, jjwt) ─────────
+JAVASCRIPT += [
+    ("CryptoJS global avec alias", "x.js",
+     "YUI.add('t', function (Y) { var C = CryptoJS; C.SHA1('a'); C.TripleDES.encrypt(m, k, { mode: C.mode.ECB }); });",
+     [("SHA-1", "CR002"), ("3DES-ECB", "CR004")], 0),
+    ("CryptoJS API progressive", "x.js",
+     "var C = CryptoJS; C.algo.MD5.create(); C.algo.AES.createEncryptor(key, { iv: iv }); C.RC4.encrypt(m, k);",
+     [("MD5", "CR001"), ("AES-CBC", "RV002"), ("RC4", "CR003")], 0),
+    ("PIÈGE CryptoJS local", "x.js", "var CryptoJS = require('./maison'); CryptoJS.MD5('a');", [], 0),
+]
+JAVA += [
+    ("classe du même paquet", "A.java",
+     "package org.apache.commons.codec.digest; class T { void f() { DigestUtils.md5Hex(\"a\"); DigestUtils.getSha1Digest(); } }",
+     [("MD5", "CR001"), ("SHA-1", "CR002")], 0),
+    ("PIÈGE autre paquet sans import", "A.java",
+     "package com.acme.digest; class T { void f() { DigestUtils.md5Hex(\"a\"); } }", [], 0),
+    ("la bibliothèque elle-même n'est pas une zone aveugle", "A.java",
+     "package io.jsonwebtoken.impl; import io.jsonwebtoken.Claims; class T {}", [], 0),
+]
+
+JAVASCRIPT += [
+    ("CryptoJS SHA3 suit outputLength", "x.js",
+     "var C = CryptoJS; C.SHA3('a', { outputLength: 224 }); C.algo.SHA3.create({ outputLength: 256 }); C.SHA3('a');",
+     [("SHA3-224", "OK001"), ("SHA3-256", "OK001"), ("SHA3-512", "OK001")], 0),
+    ("CryptoJS mot de passe : clé dérivée avec MD5", "x.js",
+     "CryptoJS.AES.encrypt(message, 'mot de passe');", [("AES-CBC", "RV002"), ("MD5", "CR001")], 0),
+    ("CryptoJS mot de passe avec hasher explicite", "x.js",
+     "CryptoJS.AES.encrypt(message, 'mot de passe', { hasher: CryptoJS.algo.SHA256 });", [("AES-CBC", "RV002")], 0),
+    ("CryptoJS clé binaire", "x.js", "CryptoJS.AES.encrypt(message, key, { iv: iv });", [("AES-CBC", "RV002")], 0),
+]
+
 
 @pytest.mark.parametrize("label, path, code, expected, blind", JAVASCRIPT + JAVA,
                          ids=[c[0] for c in JAVASCRIPT + JAVA])

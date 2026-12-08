@@ -24,8 +24,8 @@ Les références indiquent l'origine d'une règle. Les gravités et les seuils s
 | 14 | CR002 | CRITIQUE | oui | SHA-1, résistance aux collisions cassée | NIST SP 800-131A |
 | 15 | RV001 | MOYENNE | non | HMAC reposant sur MD5 ou SHA-1 | RFC 6151 ; NIST SP 800-131A |
 | 16 | CR003 | CRITIQUE | oui | Chiffrement obsolète | NIST SP 800-131A ; RFC 7465 |
-| 17 | CR013 | ÉLEVÉE | oui | Chiffrement déprécié (bloc de 64 bits) | NIST SP 800-131A ; attaque Sweet32 |
-| 18 | CR004 | CRITIQUE | oui | Mode ECB, la structure des données reste visible | NIST SP 800-38A |
+| 17 | CR004 | CRITIQUE | oui | Mode ECB, la structure des données reste visible | NIST SP 800-38A |
+| 18 | CR013 | ÉLEVÉE | oui | Chiffrement déprécié (bloc de 64 bits) | NIST SP 800-131A ; attaque Sweet32 |
 | 19 | RV002 | À VÉRIFIER | non | Mode de chiffrement sans authentification intégrée | NIST SP 800-38A ; CWE-353 |
 | 20 | CR005 | CRITIQUE | oui | Taille de clé insuffisante | NIST SP 800-131A ; ANSSI, guide des mécanismes cryptographiques |
 | 21 | CR006 | CRITIQUE | oui | Courbe elliptique trop petite | NIST SP 800-131A |

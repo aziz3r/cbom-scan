@@ -4,7 +4,8 @@ import pytest
 
 from cbomscan import baseline
 from cbomscan.config import Config, ConfigError, load_config
-from cbomscan.policy import catalog, ruleset
+from cbomscan.models import Asset
+from cbomscan.policy import catalog, evaluate, ruleset
 from cbomscan.scanner import scan
 from cbomscan.scoring import hygiene_score, pqc_score
 
@@ -132,3 +133,30 @@ def test_min_score_gate(write):
     path = write("p/app.py", "import hmac, hashlib\nhmac.new(k, m, hashlib.sha1)\n")
     assert scan(path.parent, min_score=90).gate.passed
     assert not scan(path.parent, min_score=95).gate.passed
+
+
+@pytest.mark.parametrize("algorithm", ["AES", "3DES", "Blowfish", "CAST5", "IDEA", "SM4", "SEED", "Camellia"])
+def test_ecb_is_critical_whatever_the_cipher(algorithm):
+    """Régression : 3DES-ECB était rétrogradé en « élevée » par la règle du chiffrement déprécié."""
+    finding = evaluate(Asset(algorithm, "a.py", 1, mode="ECB", usage="encryption"), Config())
+    assert finding.severity.value == "critical"
+
+
+def test_no_rule_hides_a_more_severe_one():
+    """Pour chaque combinaison courante, la règle retenue est la plus grave de celles qui s'appliquent."""
+    from cbomscan.models import Severity
+    from cbomscan.policy import _matches, quantum_status
+
+    exceptions = {"IN001", "RV007", "RV008", "RV006", "RV001"}  # contextes qui atténuent volontairement
+    for algorithm, entry in catalog().items():
+        # Un mode n'a de sens que pour un chiffrement par blocs.
+        for mode in (None, "ECB", "CBC", "GCM") if entry["primitive"] == "block-cipher" else (None,):
+            for size in (None, 1024, 256):
+                for usage in ("unknown", "encryption", "signature", "password-hash"):
+                    asset = Asset(algorithm, "a.py", 1, mode=mode, key_size=size, usage=usage)
+                    chosen = evaluate(asset, Config())
+                    if chosen.rule_id in exceptions:
+                        continue
+                    worst = min((Severity(r["severity"]) for r in ruleset()["rules"]
+                                 if _matches(r["when"], asset, quantum_status(asset))), key=lambda s: s.rank)
+                    assert chosen.severity.rank <= worst.rank, (algorithm, mode, size, usage, chosen.rule_id)

@@ -153,3 +153,10 @@ def test_mixed_project_and_slash_suppressions(write, tmp_path):
     assert sorted((f.asset.path, f.rule_id) for f in result.violations) == [("a.py", "CR001"), ("web/b.ts", "CR002")]
     assert sum(f.suppressed for f in result.findings) == 2
     cbom.validate(cbom.render(result))
+
+
+def test_an_unsupported_library_is_one_blind_spot_not_one_per_file(tmp_path):
+    for index in range(5):
+        (tmp_path / f"a{index}.py").write_text("import nacl.secret\n")
+    spots = scan(tmp_path).coverage.blind_spots
+    assert [s.reason for s in spots] == ["bibliothèque non analysée : PyNaCl (5 fichiers)"]

@@ -113,9 +113,8 @@ réserves**, avec la liste. Le code de sortie reste 0, sauf avec
 | JavaScript, TypeScript | `crypto` de Node, Web Crypto (`subtle`), options TLS, `jsonwebtoken`, CryptoJS, bcrypt, argon2 |
 | Java | JCA/JCE (`MessageDigest`, `Cipher`, `KeyPairGenerator`, `Signature`, `Mac`, `SSLContext`…), TrustManager et HostnameVerifier permissifs, commons-codec, Guava |
 
-La reconnaissance Python est la plus mûre : elle seule a été mesurée sur des
-dépôts réels. JavaScript, TypeScript et Java ne sont vérifiés que par des cas
-écrits pour l'outil.
+La reconnaissance Python est la plus mûre. JavaScript et Java n'ont été mesurés
+que sur quatre bibliothèques ; TypeScript seulement sur des exemples.
 
 ### Exceptions
 
@@ -214,15 +213,17 @@ quatre langages, sur des fichiers conçus pour ralentir l'analyse.
 
 **Qualité** ([méthode, réserves et limites](benchmarks/REVIEW.md)) :
 
-- **544 tests, couverture de 94 %** (lignes et branches), `ruff` et `mypy --strict`
+- **564 tests, couverture de 94 %** (lignes et branches), `ruff` et `mypy --strict`
   sans erreur ;
 - **Python, rappel sur 8 dépôts réels** contre un détecteur de référence indépendant :
   98,5 % (3 080 sur 3 127). Une bonne part du progrès depuis la 1.1 vient d'un motif
   propre aux tests de PyJWT ;
 - **Python, précision** (mesurée en 1.1, non refaite) : sur 60 alertes tirées au hasard,
   l'algorithme annoncé était exact dans les 60 cas et 4 gravités étaient contestables ;
-- **JavaScript, TypeScript, Java** : vérifiés seulement sur des cas écrits pour
-  l'outil. **Aucune mesure sur du code réel** ;
+- **JavaScript et Java, sur 4 dépôts réels** : rappel de 70,7 % brut (la première
+  mesure était de 5 %), 99 à 100 % sur trois dépôts. Le quatrième s'importe par
+  `require('../')`, que l'outil ne résout pas. Ce sont des bibliothèques, et les
+  corrections ont été faites en les regardant. **TypeScript n'est pas mesuré** ;
 - le corpus annoté donne 100 % de précision et 93,1 % de rappel, mais il a le même
   auteur que l'outil : il sert aux non-régressions.
 
@@ -256,7 +257,7 @@ API ou d'une règle, et [CHANGELOG.md](CHANGELOG.md). Pour signaler une vulnéra
 
 ## Pistes d'évolution
 
-Mesure sur des dépôts JavaScript et Java réels, suivi des valeurs entre fonctions et
+Mesure sur des applications JavaScript, TypeScript et Java, suivi des valeurs entre fonctions et
 fichiers, Go et C#, fichiers de configuration serveur, dépendances verrouillées,
 comparaison chiffrée avec CBOMkit.
 

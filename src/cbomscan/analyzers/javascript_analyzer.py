@@ -391,6 +391,9 @@ class _Run:
             self.json_web_token(node, fqn.removeprefix("jsonwebtoken."), args)
         elif fqn.startswith("crypto-js."):
             self.crypto_js(node, fqn.removeprefix("crypto-js."), args)
+        elif fqn.startswith(("global.CryptoJS.", "global.window.CryptoJS.")):
+            # Navigateur : CryptoJS chargé par une balise <script>, sans import.
+            self.crypto_js(node, fqn.split("CryptoJS.", 1)[1], args)
         elif fqn in {"bcrypt.hash", "bcrypt.hashSync", "bcrypt.compare", "bcrypt.compareSync"}:
             self.out.emit(node, "bcrypt", usage="password-hash", symbol=fqn)
         elif fqn in {"argon2.hash", "argon2.verify"}:
@@ -641,20 +644,47 @@ class _Run:
         else:
             self.out.unresolved(node, symbol, "signature")
 
+    def crypto_js_hash(self, node: Node, name: str, options: Node | None, symbol: str, usage: str) -> None:
+        algorithm, flags = CRYPTO_JS_HASHES[name], set()
+        if name == "SHA3":  # variante choisie par `outputLength` (512 bits par défaut)
+            declared = self.t.property(options, "outputLength")
+            length = self.t.value(declared) if declared is not None else 512
+            if length in {224, 256, 384, 512}:
+                algorithm = f"SHA3-{length}"
+            else:
+                flags = {"unresolved"}
+        self.out.emit(node, algorithm, usage=usage, symbol=symbol, flags=flags)
+
+    def crypto_js_cipher(self, node: Node, name: str, options: Node | None, symbol: str) -> None:
+        mode: str | None = None
+        if CRYPTO_JS_CIPHERS[name] != "RC4":
+            declared = self.t.property(options, "mode")
+            mode = (self.t.fqn(declared) or "").rsplit(".", 1)[-1] or None if declared is not None else "CBC"
+        self.out.emit(node, CRYPTO_JS_CIPHERS[name], mode=mode, usage="encryption", symbol=symbol)
+
     def crypto_js(self, node: Node, name: str, args: list[Node]) -> None:
         parts = name.split(".")
         head, symbol = parts[0], f"CryptoJS.{name}"
+        if head == "algo" and len(parts) == 3:  # API progressive : CryptoJS.algo.SHA256.create()
+            _, algorithm, method = parts
+            if algorithm in CRYPTO_JS_HASHES and method == "create":
+                self.crypto_js_hash(node, algorithm, args[0] if args else None, symbol, "unknown")
+            elif algorithm in CRYPTO_JS_CIPHERS and method in {"createEncryptor", "createDecryptor"}:
+                self.crypto_js_cipher(node, algorithm, args[1] if len(args) > 1 else None, symbol)
+            return
         if head in CRYPTO_JS_HASHES and len(parts) == 1:
             usage = "password-hash" if any(
                 n.type == "identifier" and PASSWORD_RE.search(text(n)) for a in args for n in walk(a)) else "unknown"
-            self.out.emit(node, CRYPTO_JS_HASHES[head], usage=usage, symbol=symbol)
+            self.crypto_js_hash(node, head, args[1] if len(args) > 1 else None, symbol, usage)
         elif head.startswith("Hmac") and len(parts) == 1:
             self.out.hmac(node, hash_name(head[4:]), symbol)
         elif head in CRYPTO_JS_CIPHERS and len(parts) == 2 and parts[1] in {"encrypt", "decrypt"}:
             options = args[2] if len(args) > 2 else None
-            mode_node = self.t.property(options, "mode")
-            mode = (self.t.fqn(mode_node) or "").rsplit(".", 1)[-1] if mode_node is not None else "CBC"
-            self.out.emit(node, CRYPTO_JS_CIPHERS[head], mode=mode or None, usage="encryption", symbol=symbol)
+            self.crypto_js_cipher(node, head, options, symbol)
+            # Une chaîne à la place de la clé est un mot de passe : CryptoJS en dérive la clé,
+            # avec MD5 et une seule itération sauf si l'option `hasher` en choisit un autre.
+            if len(args) > 1 and isinstance(self.t.value(args[1]), str) and self.t.property(options, "hasher") is None:
+                self.out.emit(node, "MD5", usage="kdf", symbol=f"{symbol} (dérivation implicite)")
         elif head == "PBKDF2":
             options = args[2] if len(args) > 2 else None
             declared = self.t.property(options, "iterations")

@@ -21,12 +21,20 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
 ### Corrigé
 - Un dictionnaire d'options modifié après sa déclaration n'est plus tenu pour connu.
+- **3DES, Blowfish, CAST5 ou IDEA en mode ECB étaient classés « élevée »** au lieu de
+  « critique », la règle du chiffrement déprécié passant avant celle du mode.
+- JavaScript : `CryptoJS` global, API progressive, variantes de SHA3, clé dérivée d'un
+  mot de passe avec MD5.
+- Java : classes du même paquet, `DigestUtils.getXxxDigest()`, `shake128_256`.
+- Une bibliothèque non analysée compte pour une zone aveugle, non une par fichier ;
+  une bibliothèque qui s'importe elle-même n'en produit plus.
 
 ### Mesures
 - Rappel Python sur 8 dépôts réels : 93,7 % → 98,5 % (PyJWT : 13 % → 99 %).
-- 544 tests, couverture 94 %.
+- 564 tests, couverture 94 %.
 - L'analyse Python de Django prend environ 20 % de temps de calcul en plus.
-- JavaScript, TypeScript et Java **n'ont pas été mesurés sur des dépôts réels**.
+- JavaScript et Java sur 4 bibliothèques réelles : rappel de 5 % à 70,7 % après
+  corrections (99 à 100 % sur trois d'entre elles). TypeScript non mesuré.
 
 ## 1.1.0
 
