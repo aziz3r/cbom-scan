@@ -13,7 +13,7 @@ from .config import Config
 from .models import Asset, Classical, Finding, Quantum, Severity
 
 BLOCKING = {Severity.CRITICAL, Severity.HIGH}
-TENTATIVE = {"textual", "generated"}
+TENTATIVE = {"textual", "generated", "learned"}
 _CONDITIONS = {"algorithm", "usage", "mode", "kind", "flag", "not_flag",
                "key_size_below", "key_size_missing", "quantum"}
 

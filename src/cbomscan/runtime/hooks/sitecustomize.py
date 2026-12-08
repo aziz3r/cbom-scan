@@ -76,12 +76,19 @@ def _install_line_tracking():
 
 
 def _location():
-    """Première ligne du projet dans la pile d'appels."""
+    """(chemin, ligne, fonction du projet, fonction de bibliothèque qu'elle a appelée)."""
     frame = sys._getframe(2)
+    via, importing = None, False
     while frame is not None:
-        path = _project_path(frame.f_code.co_filename)
+        name = frame.f_code.co_filename
+        path = _project_path(name)
         if path is not None:
-            return path, frame.f_lineno
+            return path, frame.f_lineno, frame.f_code.co_qualname if hasattr(frame.f_code, "co_qualname") else None, \
+                None if importing else via
+        if name.startswith("<frozen importlib"):
+            importing = True  # la cryptographie d'un import n'est pas celle d'un appel
+        elif not name.startswith("<") and os.path.dirname(os.path.abspath(name)) != _HERE:
+            via = (str(frame.f_globals.get("__name__", "")), getattr(frame.f_code, "co_qualname", frame.f_code.co_name))
         frame = frame.f_back
     return None
 
@@ -92,6 +99,10 @@ def _record(api, algorithm, **details):
         if where is None or not _OUTPUT:
             return
         event = {"language": "Python", "api": api, "algorithm": str(algorithm), "path": where[0], "line": where[1]}
+        if where[2]:
+            event["function"] = where[2]
+        if where[3]:
+            event["via"] = "{}:{}".format(*where[3])
         event.update({key: value for key, value in details.items() if value is not None})
         line = json.dumps(event, sort_keys=True)
         if line not in _seen:

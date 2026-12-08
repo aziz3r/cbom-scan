@@ -63,6 +63,10 @@ inventées**, dans le même conteneur. Cela peut déclencher des actions que les
 évitent (suppression de fichiers de la copie, boucles) : c'est la raison pour laquelle
 ces appels n'ont jamais lieu avec `--no-sandbox`. `--no-explore` les désactive.
 
+La base apprise (`cbom-learned.yml`) vient d'observations qu'un programme hostile peut
+falsifier : c'est pourquoi une entrée nouvelle ne bloque pas et qu'aucune ne retire une
+alerte. Sur une PR, l'action utilise celle de la branche de base.
+
 Le journal est écrit par le programme observé : il peut le falsifier, détecter les
 crochets ou les contourner. L'observation n'est pas une preuve.
 

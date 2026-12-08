@@ -2,6 +2,7 @@
 
 import json
 import os
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -34,11 +35,25 @@ def repo(tmp_path):
     return path
 
 
+def current_scanner(tmp_path: Path) -> Path:
+    """Un « cbom-scan » qui exécute les sources, jamais une copie installée restée en arrière.
+
+    « -P » : le dépôt analysé n'entre pas dans le chemin des imports.
+    """
+    folder = tmp_path / "tools"
+    folder.mkdir(exist_ok=True)
+    script = folder / "cbom-scan"
+    script.write_text(f"#!/bin/sh\nPYTHONPATH={shlex.quote(str(ROOT / 'src'))} "
+                      f'exec {shlex.quote(sys.executable)} -P -m cbomscan.cli "$@"\n')
+    script.chmod(0o755)
+    return folder
+
+
 def gate(repo: Path, tmp_path: Path, **variables):
     base = git(repo, "rev-parse", "HEAD")
     environment = {
         **os.environ,
-        "PATH": f"{Path(sys.executable).parent}{os.pathsep}{os.environ['PATH']}",
+        "PATH": f"{current_scanner(tmp_path)}{os.pathsep}{os.environ['PATH']}",
         "BASE_SHA": base, "REPORT_DIR": str(tmp_path / "reports"), **variables,
     }
     return subprocess.run(["bash", str(ROOT / "scripts" / "ci_gate.sh")], cwd=repo,

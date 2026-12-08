@@ -11,6 +11,7 @@ from typing import Protocol
 
 from . import baseline as baseline_module
 from . import dependencies, parallel
+from . import learned as learned_module
 from .analyzers import generic, text_analyzer, tls
 from .analyzers.containers import component_script, notebook_cells
 from .analyzers.java_analyzer import JavaAnalyzer
@@ -22,7 +23,7 @@ from .discovery import ALWAYS_SKIPPED, DEPENDENCY_DIRS, NOT_A_GAP, DiscoveryErro
 from .models import Analysis, Asset, BlindSpot, Coverage, Finding
 from .policy import evaluate
 from .project import Project
-from .runtime.merge import merge
+from .runtime.merge import family, merge
 from .scoring import Scores, compute
 
 SKIPPED_DIRS = ALWAYS_SKIPPED | DEPENDENCY_DIRS  # pour les outils de mesure
@@ -38,6 +39,7 @@ OTHER_LANGUAGES = {".kt": "Kotlin", ".go": "Go", ".rs": "Rust", ".c": "C/C++", "
                    ".pm": "Perl", ".lua": "Lua", ".ex": "Elixir", ".exs": "Elixir", ".ps1": "PowerShell",
                    ".psm1": "PowerShell"}
 TEXT_SEARCH_RULE = "GN001"  # la désactiver coupe la recherche textuelle
+LEARNED_RULE = "GN003"  # la désactiver tait les entrées non confirmées de la base apprise
 GENERATED_RULE = "GN002"  # la désactiver écarte les découvertes faites avec des valeurs inventées
 MAX_FILE_BYTES = 5_000_000
 MAX_TEXT_BYTES = 1_000_000  # recherche de secrets et de réglages dans les autres fichiers
@@ -211,6 +213,7 @@ def scan(
     executed_lines: dict[str, set[int]] | None = None,
     generated: list[Asset] | None = None,
     generated_lines: dict[str, set[int]] | None = None,
+    learned: list[learned_module.Entry] | None = None,
 ) -> ScanResult:
     started = time.perf_counter()
     config = config or Config()
@@ -219,6 +222,7 @@ def scan(
     today = today or dt.date.today()
     coverage = Coverage(text_search=TEXT_SEARCH_RULE not in config.disabled_rules)
     findings: list[Finding] = []
+    recalled: list[Asset] = []  # tiré de la base apprise
     python = PythonAnalyzer()
     javascript = JavaScriptAnalyzer()
     analyzers: dict[str, SourceAnalyzer] = {
@@ -312,6 +316,9 @@ def scan(
                 coverage.notes.append(
                     f"{relative} : analyse de contexte limitée (fichier très volumineux ou imbriqué)")
             assets = analysis.assets + text_analyzer.embedded_keys(content, relative)
+            if learned and language == "Python" and container is None:
+                doubted = {a.line for a in analysis.assets if a.algorithm == "unknown"}
+                recalled += learned_module.find(content, relative, learned, doubted)
             source_lines = content if container != "notebook" else ""
             findings += _judge(assets, source_lines, config, strict_pqc, today, coverage)
 
@@ -329,6 +336,16 @@ def scan(
         # Une alerte bloquante n'est jamais effacée : le journal vient du programme observé.
         findings = [f for f in findings if f.blocking or "resolved-at-runtime" not in f.asset.flags]
         findings += [evaluate(a, config, strict_pqc) for a in only_runtime]
+
+    # La base ne fait qu'ajouter : rien de ce qui précède n'est modifié, et un fait déjà établi
+    # au même endroit n'est pas répété.
+    established = {(f.asset.path, f.asset.line, family(f.asset.algorithm)) for f in findings}
+    for asset in recalled:
+        place = (asset.path, asset.line, family(asset.algorithm))
+        if place in established or ("learned" in asset.flags and LEARNED_RULE in config.disabled_rules):
+            continue
+        established.add(place)
+        findings.append(evaluate(asset, config, strict_pqc))
 
     for endpoint in tls_targets or []:
         assets, notes, errors = tls.inspect(endpoint)

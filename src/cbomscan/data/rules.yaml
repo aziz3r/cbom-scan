@@ -13,7 +13,7 @@
 # Les références indiquent l'origine de la règle. Les seuils sont des choix de
 # cette politique : vérifiez-les avant tout usage réglementaire.
 
-version: "1.2"
+version: "1.3"
 rules:
   # ── Recherche textuelle (langages sans analyseur) ────────────────────────
   # En tête : un nom repéré dans du texte ne doit jamais bloquer.
@@ -32,6 +32,14 @@ rules:
     when: {flag: generated}
     recommendation: "Vérifier que cette situation peut réellement se produire."
     reference: "Limite de l'outil"
+
+  - id: GN003
+    title: Usage connu de la base apprise, non confirmé
+    severity: review
+    classical: unknown
+    when: {flag: learned}
+    recommendation: "Vérifier, puis passer l'entrée à confirmed ou rejected dans cbom-learned.yml."
+    reference: "Exécution antérieure"
 
   # ── Contextes qui neutralisent une alerte ────────────────────────────────
   - id: IN001

@@ -16,6 +16,8 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 - **Lignes non testées** : les fonctions qui les contiennent sont appelées avec des valeurs
   inventées, dans le conteneur seulement. Découvertes « à vérifier » (`GN002`), jamais
   bloquantes. Options `--no-explore` et `--explore-seconds`.
+- **Base apprise** (`cbom-learned.yml`) : les algorithmes révélés par l'exécution sont
+  retenus et signalés ensuite (`GN003`, non bloquant tant qu'il n'est pas confirmé).
 - Options `--execute`, `--static-only`, `--sandbox`, `--no-sandbox`, `--execute-timeout` ;
   entrées `execute` et `test-command` de l'action GitHub.
 

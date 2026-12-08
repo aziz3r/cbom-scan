@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime as dt
 import json
 import os
 import shlex
@@ -16,6 +17,7 @@ from rich.console import Console
 
 from . import __version__
 from . import baseline as baseline_module
+from . import learned as learned_module
 from .config import CONFIG_NAME, Config, ConfigError, load_config
 from .reporters import cbom, html, markdown, sarif, terminal
 from .reporters.common import result_dict
@@ -114,6 +116,10 @@ def run(
     explore_seconds: Annotated[int, typer.Option(
         "--explore-seconds", min=1, max=3600, help="Temps accordé à ces appels.")] = (
             runtime_execute.DEFAULT_EXPLORE_SECONDS),
+    learned_path: Annotated[Path | None, typer.Option(
+        "--learned", help=f"Base apprise (défaut : {learned_module.FILE_NAME} à la racine analysée).")] = None,
+    no_learn: Annotated[bool, typer.Option(
+        "--no-learn", help="Utiliser la base apprise sans l'enrichir.")] = False,
     jobs: Annotated[int | None, typer.Option(
         "--jobs", min=1, max=64, help="Processus d'analyse (automatique par défaut ; 1 : séquentiel).")] = None,
     fail_on_incomplete: Annotated[bool, typer.Option(
@@ -183,12 +189,15 @@ def run(
                 problems = [f"exécution impossible : {error}"]
         elif target is not None:
             problems = ["un fichier seul n'est pas exécuté : indiquez le dossier du projet"]
-        observed = None if events is None else [
-            a for a in map(runtime_merge.to_asset, events) if a is not None]
+        paired = [(a, e) for e in events or [] if (a := runtime_merge.to_asset(e)) is not None]
+        observed = None if events is None else [a for a, _ in paired]
+        if learned_path is None and target is not None and target.is_dir():
+            learned_path = target / learned_module.FILE_NAME
+        entries = learned_module.load(learned_path) if learned_path else []
         analyse = partial(
             scan, target, config=config, tls_targets=tls, baseline=known, strict_pqc=strict_pqc,
             min_score=min_score, fail_on_incomplete=fail_on_incomplete, runtime=observed, jobs=jobs,
-            runtime_problems=problems, executed_lines=lines)
+            runtime_problems=problems, executed_lines=lines, learned=entries)
         result = analyse()
         unreached = [(f.asset.path, f.asset.line) for f in result.findings if "not-executed" in f.asset.flags]
         # Seulement dans le conteneur : appeler une fonction au hasard sur la machine serait dangereux.
@@ -201,11 +210,21 @@ def run(
                     generated_lines=found.lines)
             except runtime_execute.ExecutionError as error:
                 _announce(f"Exploration impossible : {error}")
+        # On n'apprend que des vrais tests, et seulement ce que la lecture n'avait pas trouvé.
+        if not no_learn and learned_path is not None and target is not None and target.is_dir():
+            unexplained = {(f.asset.path, f.asset.line, f.asset.algorithm) for f in result.findings
+                           if f.asset.source == "runtime" and "generated" not in f.asset.flags}
+            new = learned_module.learn(
+                target, [(a, e) for a, e in paired if (a.path, a.line, a.algorithm) in unexplained],
+                entries, dt.date.today())
+            if new:
+                learned_module.save(learned_path, entries + new)
+                _announce(f"{len(new)} entrée(s) ajoutée(s) à {learned_path} (à vérifier).")
         cbom_text = None
         if not no_cbom or html_path:
             cbom_text = cbom.render(result)
     except (ConfigError, baseline_module.BaselineError, ScanError, cbom.CbomValidationError,
-            runtime_merge.RuntimeError_, runtime_execute.ExecutionError) as error:
+            runtime_merge.RuntimeError_, runtime_execute.ExecutionError, learned_module.LearnedError) as error:
         _fail(str(error))
 
     if not no_cbom and cbom_text is not None:

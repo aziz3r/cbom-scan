@@ -238,7 +238,7 @@ def test_verdict_of_each_recognised_api(analyze, label, code, expected):
 
 # Règles qui ne peuvent venir que de fichiers (certificats, clés) ou du réseau.
 FILE_OR_NETWORK_ONLY = {"CR014", "CR015", "CR016", "IN003"}
-TEXT_SEARCH_ONLY = {"GN001", "GN002"}  # testées dans test_generic.py et test_explore.py
+TEXT_SEARCH_ONLY = {"GN001", "GN002", "GN003"}  # test_generic.py, test_explore.py, test_learned.py
 
 
 def test_every_rule_is_triggered_by_a_real_case(analyze):

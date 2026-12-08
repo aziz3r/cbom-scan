@@ -104,6 +104,28 @@ objet complexe ou un état préalable reste souvent hors d'atteinte
 ([mesure](benchmarks/REVIEW.md)). `--explore-seconds` règle le temps accordé (60 s),
 `--no-explore` coupe ces appels.
 
+### La base qui apprend
+
+Quand l'exécution révèle un algorithme que la lecture ne voyait pas, il est noté dans
+`cbom-learned.yml`, à la racine du projet (à versionner) :
+
+- une fonction d'une **bibliothèque inconnue** (`coffre:proteger` utilise MD5) ;
+- une fonction du **projet** dont l'algorithme est choisi à l'exécution.
+
+Les lectures suivantes s'en servent, même sans exécution. Chaque entrée a un état :
+
+| `status` | Effet |
+|---|---|
+| `pending` (à la création) | alerte « à vérifier » (`GN003`), jamais bloquante, hors des scores |
+| `confirmed` | jugé par les mêmes règles que le reste, peut bloquer |
+| `rejected` | ignoré |
+
+La base **ne retire jamais une alerte** trouvée dans le code. Elle n'apprend ni des
+valeurs inventées, ni des fichiers de test. Si une fonction du projet change, son entrée
+confirmée redevient « à vérifier ». Après la mise à jour d'une bibliothèque, vérifiez
+ses entrées : l'outil ne le détecte pas. Dans l'action GitHub, la base vient de la
+branche principale et n'est pas enrichie. Options : `--learned F`, `--no-learn`.
+
 La préparation automatique ne concerne que Python. Pour Node et Java, fournissez une
 image avec `--sandbox`. Les images `cbom-run:*` restent sur la machine.
 
@@ -171,6 +193,7 @@ connecter : arrêtez-la après usage et ne l'exposez jamais sur un réseau
 | `--execute CMD` | Commande à exécuter (détectée par défaut) |
 | `--static-only` | Ne rien exécuter |
 | `--no-explore` | Ne pas appeler les fonctions non testées |
+| `--learned F` / `--no-learn` | Base apprise à utiliser / ne pas l'enrichir |
 | `--explore-seconds S` | Temps accordé à ces appels (60 s) |
 | `--sandbox IMAGE` | Image Docker à utiliser |
 | `--no-sandbox` | Exécuter sur cette machine |

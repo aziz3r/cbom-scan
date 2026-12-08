@@ -5,8 +5,9 @@
 #             STRICT_PQC (true/false), MIN_SCORE, FAIL_ON_INCOMPLETE (true/false),
 #             EXECUTE (true/false, défaut true), TEST_COMMAND (facultatif)
 #
-# Sécurité : la baseline ET la configuration viennent de la branche de base. Une
-# Pull Request ne peut donc ni se créer une baseline, ni exclure ses fichiers.
+# Sécurité : la baseline, la configuration ET la base apprise viennent de la branche de
+# base. Une Pull Request ne peut donc ni se créer une baseline, ni exclure ses fichiers,
+# ni rejeter une entrée apprise.
 set -uo pipefail
 
 SCAN_PATH="${SCAN_PATH:-.}"
@@ -62,6 +63,12 @@ if [ -n "$BASE_SHA" ]; then
     config=(--config "$work/config.yml")
   fi
   options+=("${config[@]}")
+
+  : > "$work/learned.yml" || die "écriture impossible dans $work"
+  if [ -f "$work/base/$SCAN_PATH/cbom-learned.yml" ] && [ ! -L "$work/base/$SCAN_PATH/cbom-learned.yml" ]; then
+    cp "$work/base/$SCAN_PATH/cbom-learned.yml" "$work/learned.yml" || die "copie de la base apprise impossible"
+  fi
+  execution+=(--learned "$work/learned.yml" --no-learn)
 
   if [ -e "$work/base/$SCAN_PATH" ] && [ ! -L "$work/base/$SCAN_PATH" ]; then
     cbom-scan "$work/base/$SCAN_PATH" "${config[@]}" ${execution[@]+"${execution[@]}"} --no-cbom \
