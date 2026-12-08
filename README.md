@@ -27,13 +27,34 @@
 </p>
 
 <p align="center">
-  <a href="docs/rapport/cbom-scan-rapport.pdf"><strong>Rapport complet (PDF)</strong></a> ·
+  <a href="docs/rapport/cbom-scan-rapport.pdf"><strong>📄 Rapport complet (PDF, 54 pages)</strong></a> ·
   <a href="docs/media/demo.mp4"><strong>Vidéo de démonstration</strong></a> ·
   <a href="docs/rules.md">Règles</a> ·
   <a href="docs/threat-model.md">Modèle de menace</a>
 </p>
 
 ---
+
+## Le rapport complet
+
+<table>
+<tr>
+<td width="220"><a href="docs/rapport/cbom-scan-rapport.pdf"><img src="docs/captures/couverture-rapport.jpg" width="200" alt="Couverture du rapport"></a></td>
+<td>
+
+**📄 [Lire le rapport (PDF, 54 pages)](docs/rapport/cbom-scan-rapport.pdf)**
+
+35 figures et captures, écrites pour être comprises sans connaître le projet :
+
+- contexte, menace quantique et notions de base ;
+- cahier des charges et état de l'art ;
+- fonctionnement détaillé : lecture, exécution, jugement, sorties ;
+- mode d'emploi et scénarios commentés ;
+- sécurité, tests, mesures et limites.
+
+</td>
+</tr>
+</table>
 
 ## La démo en une minute
 
