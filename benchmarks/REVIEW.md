@@ -215,3 +215,18 @@ relus par l'auteur :
 « Nom exact » ne veut pas dire « usage » : dans ces bibliothèques, beaucoup de
 lignes sont des déclarations ou des constantes. **Les cas manqués n'ont pas été
 mesurés**, et Go, C#, Kotlin et Swift n'ont été vérifiés que sur des exemples.
+
+## 9. Atteindre les lignes non testées
+
+PyJWT, en ne lançant qu'un fichier de tests pour laisser des lignes non exécutées
+(90 s d'exploration au plus) :
+
+| Tests lancés | Lignes non exécutées dans `jwt/` | Atteintes, première version | Après corrections |
+|---|--:|--:|--:|
+| `test_utils.py` | 7 | 1 | 4 |
+| `test_api_jwt.py` | 4 | 0 | 2 |
+
+**Réserves :** échantillon minuscule, un seul projet, et les corrections (classes sous
+un `if`, clés réelles, dictionnaires attendus) ont été faites en lisant ces mêmes
+lignes. Les clés étant tirées au hasard, le résultat peut varier d'un lancement à
+l'autre. Les lignes des fichiers de test ne sont pas comptées.

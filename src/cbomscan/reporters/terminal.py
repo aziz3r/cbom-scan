@@ -87,6 +87,7 @@ def render(result: ScanResult, console: Console, show_all: bool = True) -> None:
         console.print(Text(
             f"Exécution : {r['confirmed']} actif(s) confirmé(s), {r['only_runtime']} apporté(s) par "
             f"l'exécution ({r['resolved']} inconnue(s) levée(s)), {r['line_executed']} sur une ligne exécutée, "
+            f"{r['reached_by_generation']} atteint(s) avec des valeurs inventées, "
             f"{r['not_executed']} jamais exécuté(s), {r['untraced']} impossible(s) à suivre.",
             style="cyan"))
     if result.gate.passed:

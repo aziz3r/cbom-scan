@@ -58,6 +58,11 @@ joindre le réseau. Pour un code inconnu, utilisez `--static-only`.
 Le conteneur limite les dégâts mais **n'est pas une frontière parfaite** : un conteneur
 partage le noyau de son hôte, et l'image choisie doit être digne de confiance.
 
+Pour les lignes non testées, des **fonctions du projet sont appelées avec des valeurs
+inventées**, dans le même conteneur. Cela peut déclencher des actions que les tests
+évitent (suppression de fichiers de la copie, boucles) : c'est la raison pour laquelle
+ces appels n'ont jamais lieu avec `--no-sandbox`. `--no-explore` les désactive.
+
 Le journal est écrit par le programme observé : il peut le falsifier, détecter les
 crochets ou les contourner. L'observation n'est pas une preuve.
 

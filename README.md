@@ -86,6 +86,24 @@ absent, échec) ou si un usage cryptographique n'a jamais été exécuté.
 | `--sandbox IMAGE` | utiliser votre image (elle doit contenir `python3` et les dépendances) |
 | `--no-sandbox` | exécuter sur votre machine, avec vos droits : code de confiance uniquement |
 
+### Les lignes que les tests n'atteignent pas
+
+Si une ligne cryptographique n'a pas tourné, `cbom-scan` appelle la fonction qui la
+contient avec des **valeurs inventées** : constantes comparées dans le code, attributs
+et clés consultés, variables d'environnement, clés jetables. Toujours **dans le
+conteneur**, jamais avec `--no-sandbox`.
+
+Une valeur inventée peut ne jamais se produire en réalité. Donc :
+
+- une ligne ainsi atteinte est marquée « lu, atteint avec des valeurs inventées » ;
+- un algorithme découvert seulement ainsi est « à vérifier » (règle `GN002`) : il ne
+  bloque pas, ne compte dans aucun score et ne remplace aucune alerte.
+
+Le succès est **partiel** : une branche qui exige plusieurs conditions à la fois, un
+objet complexe ou un état préalable reste souvent hors d'atteinte
+([mesure](benchmarks/REVIEW.md)). `--explore-seconds` règle le temps accordé (60 s),
+`--no-explore` coupe ces appels.
+
 La préparation automatique ne concerne que Python. Pour Node et Java, fournissez une
 image avec `--sandbox`. Les images `cbom-run:*` restent sur la machine.
 
@@ -152,6 +170,8 @@ connecter : arrêtez-la après usage et ne l'exposez jamais sur un réseau
 | `--runtime F` | Croiser avec les observations de `cbom-trace` |
 | `--execute CMD` | Commande à exécuter (détectée par défaut) |
 | `--static-only` | Ne rien exécuter |
+| `--no-explore` | Ne pas appeler les fonctions non testées |
+| `--explore-seconds S` | Temps accordé à ces appels (60 s) |
 | `--sandbox IMAGE` | Image Docker à utiliser |
 | `--no-sandbox` | Exécuter sur cette machine |
 | `--execute-timeout S` | Durée maximale de l'exécution (900 s) |

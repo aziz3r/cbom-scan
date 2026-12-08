@@ -13,6 +13,7 @@ from .config import Config
 from .models import Asset, Classical, Finding, Quantum, Severity
 
 BLOCKING = {Severity.CRITICAL, Severity.HIGH}
+TENTATIVE = {"textual", "generated"}
 _CONDITIONS = {"algorithm", "usage", "mode", "kind", "flag", "not_flag",
                "key_size_below", "key_size_missing", "quantum"}
 
@@ -115,8 +116,9 @@ def evaluate(asset: Asset, config: Config, strict_pqc: bool = False) -> Finding:
     if severity == Severity.QUANTUM and asset.algorithm in {"RSA", "DSA", "DH"} and asset.key_size is None:
         classical = Classical.UNKNOWN
 
-    # Un nom repéré dans du texte n'est pas un usage établi : ni blocage, ni priorité.
-    textual = "textual" in asset.flags
+    # Un nom repéré dans du texte, ou obtenu avec des valeurs inventées, n'est pas un usage
+    # établi : ni blocage, ni priorité.
+    textual = bool(asset.flags & TENTATIVE)
     blocking = severity in BLOCKING
     if strict_pqc and quantum == Quantum.VULNERABLE and not textual:
         blocking = True

@@ -12,6 +12,7 @@ C'est pourquoi une observation n'efface jamais une alerte bloquante.
 from __future__ import annotations
 
 import io
+import json
 import re
 import shutil
 import subprocess
@@ -26,6 +27,9 @@ from typing import Any
 from . import merge, prepare, trace
 
 DEFAULT_TIMEOUT = 900
+DEFAULT_EXPLORE_SECONDS = 60
+MAX_TARGETS = 200
+EXPLORER = "python3 /cbom/tracer/hooks/_cbom_explore.py"
 MAX_LOG_BYTES = 10_000_000
 TRACER = Path(__file__).parent
 NEVER_COPIED = {".git", "__pycache__", ".env"}
@@ -47,6 +51,7 @@ class Observation:
     exit_code: int
     problems: list[str] = field(default_factory=list)  # ce qui rend l'observation incomplète
     lines: dict[str, set[int]] | None = None  # lignes exécutées (Python)
+    image: str | None = None  # image utilisée ; None sur la machine
 
 
 def _excluded(path: Path) -> bool:
@@ -127,7 +132,8 @@ def build_image(target: Path, timeout: int) -> str:
     return tag
 
 
-def in_sandbox(target: Path, command: str, image: str, timeout: int, output: Path) -> tuple[int, str]:
+def in_sandbox(target: Path, command: str, image: str, timeout: int, output: Path,
+               variables: dict[str, str] | None = None) -> tuple[int, str]:
     name = f"cbom-execute-{uuid.uuid4().hex[:12]}"
     if image.startswith("-"):
         raise ExecutionError(f"nom d'image invalide : {image}")
@@ -136,7 +142,9 @@ def in_sandbox(target: Path, command: str, image: str, timeout: int, output: Pat
         "--security-opt", "no-new-privileges", "--pids-limit", "512", "--memory", "2g",
         "--user", "65534:65534", "--env", "HOME=/tmp", "--env", "PYTHONDONTWRITEBYTECODE=1",
         "--env", "PYTHONPATH=/tmp/work:/tmp/work/src",  # les sources observées, pas la copie installée
-        "--env", f"CBOM_COMMAND={command}", "--entrypoint", "sh", image, "-c", _INSIDE)
+        "--env", f"CBOM_COMMAND={command}",
+        *[part for name, value in (variables or {}).items() for part in ("--env", f"{name}={value}")],
+        "--entrypoint", "sh", image, "-c", _INSIDE)
     if created.returncode != 0:
         raise ExecutionError(f"conteneur impossible avec l'image « {image} » : {_message(created)}")
     try:
@@ -211,4 +219,22 @@ def execute(target: Path, command: str | None = None, image: str | None = None, 
                         + (f" — {detail}" if detail else ""))
     if not events:
         problems.append("aucun usage cryptographique observé pendant l'exécution")
-    return Observation(events, code, problems, lines)
+    return Observation(events, code, problems, lines, None if host else image)
+
+
+def explore(target: Path, wanted: list[tuple[str, int]], image: str, seconds: int) -> Observation:
+    """Appeler avec des valeurs inventées les fonctions non parcourues. Toujours dans le conteneur."""
+    target = target.resolve()
+    chosen = sorted({(path, line) for path, line in wanted if path.endswith(".py")})[:MAX_TARGETS]
+    variables = {"CBOM_TARGETS": json.dumps(chosen), "CBOM_EXPLORE_SECONDS": str(seconds)}
+    with tempfile.TemporaryDirectory(prefix="cbom-explore-") as temporary:
+        output = Path(temporary) / "runtime.json"
+        code, _ = in_sandbox(target, EXPLORER, image, seconds + 60, output, variables)
+        if output.stat().st_size > MAX_LOG_BYTES:
+            raise ExecutionError("journal d'exploration anormalement volumineux")
+        try:
+            events = [e for e in merge.load(output) if _inside_project(e, target)]
+            lines = merge.load_lines(output)
+        except merge.RuntimeError_ as error:
+            raise ExecutionError(str(error)) from error
+    return Observation(events, code, [], lines, image)

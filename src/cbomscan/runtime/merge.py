@@ -142,7 +142,8 @@ def _adds_precision(static: Asset, observed: Asset) -> bool:
 
 
 def merge(static: list[Asset], observed: list[Asset],
-          lines: dict[str, set[int]] | None = None) -> tuple[list[Asset], dict[str, int]]:
+          lines: dict[str, set[int]] | None = None, generated: list[Asset] | None = None,
+          generated_lines: dict[str, set[int]] | None = None) -> tuple[list[Asset], dict[str, int]]:
     """Marque les actifs statiques confirmés ; retourne ceux que seul le dynamique a précisés.
 
     Les actifs statiques « inconnu » que l'exécution a identifiés au même endroit
@@ -189,6 +190,26 @@ def merge(static: list[Asset], observed: list[Asset],
         else:
             asset.flags.add("not-executed")
             counts["not_executed"] += 1
-    return only_runtime, {"observed": len(kept), "only_runtime": len(only_runtime),
+    # Valeurs inventées : elles prouvent qu'une ligne est atteignable, rien de plus. Elles ne
+    # confirment ni ne remplacent aucune alerte, et leurs découvertes restent « à vérifier ».
+    reached = 0
+    for asset in static:
+        if "not-executed" in asset.flags and asset.line in (generated_lines or {}).get(asset.path, set()):
+            asset.flags.remove("not-executed")
+            asset.flags.add("reached-by-generation")
+            counts["not_executed"] -= 1
+            reached += 1
+    known = {(a.path, a.line, family(a.algorithm)) for a in [*static, *only_runtime]}
+    discovered = 0
+    for event in generated or []:
+        near = {(event.path, event.line + offset, family(event.algorithm)) for offset in range(-3, 4)}
+        if known & near:
+            continue
+        known.add((event.path, event.line, family(event.algorithm)))
+        event.flags.add("generated")
+        only_runtime.append(event)
+        discovered += 1
+    return only_runtime, {"observed": len(kept), "only_runtime": len(only_runtime) - discovered,
                           "confirmed": sum("confirmed-at-runtime" in a.flags for a in static),
-                          "resolved": sum("resolved-at-runtime" in a.flags for a in static), **counts}
+                          "resolved": sum("resolved-at-runtime" in a.flags for a in static),
+                          "reached_by_generation": reached, "found_by_generation": discovered, **counts}

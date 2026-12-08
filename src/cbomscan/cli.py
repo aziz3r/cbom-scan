@@ -7,6 +7,7 @@ import os
 import shlex
 import sys
 from enum import StrEnum
+from functools import partial
 from pathlib import Path
 from typing import Annotated, NoReturn
 
@@ -108,6 +109,11 @@ def run(
     execute_timeout: Annotated[int, typer.Option(
         "--execute-timeout", min=1, help="Durée maximale de l'exécution, en secondes.")] = (
             runtime_execute.DEFAULT_TIMEOUT),
+    no_explore: Annotated[bool, typer.Option(
+        "--no-explore", help="Ne pas appeler les fonctions non testées avec des valeurs inventées.")] = False,
+    explore_seconds: Annotated[int, typer.Option(
+        "--explore-seconds", min=1, max=3600, help="Temps accordé à ces appels.")] = (
+            runtime_execute.DEFAULT_EXPLORE_SECONDS),
     jobs: Annotated[int | None, typer.Option(
         "--jobs", min=1, max=64, help="Processus d'analyse (automatique par défaut ; 1 : séquentiel).")] = None,
     fail_on_incomplete: Annotated[bool, typer.Option(
@@ -160,7 +166,7 @@ def run(
             config = load_config(config_path)
         config.exclude += exclude or []
         known = baseline_module.load(baseline_path) if baseline_path else None
-        events, problems, lines = None, [], None
+        events, problems, lines, image = None, [], None, None
         if runtime_path:
             events, lines = runtime_merge.load(runtime_path), runtime_merge.load_lines(runtime_path)
         elif static_only:
@@ -170,6 +176,7 @@ def run(
                 observation = runtime_execute.execute(
                     target, execute_command, sandbox, execute_timeout, host=no_sandbox, announce=_announce)
                 events, problems, lines = observation.events, observation.problems, observation.lines
+                image = observation.image
             except runtime_execute.ExecutionError as error:
                 if explicit:
                     raise
@@ -178,9 +185,22 @@ def run(
             problems = ["un fichier seul n'est pas exécuté : indiquez le dossier du projet"]
         observed = None if events is None else [
             a for a in map(runtime_merge.to_asset, events) if a is not None]
-        result = scan(target, config=config, tls_targets=tls, baseline=known,
-                      strict_pqc=strict_pqc, min_score=min_score, fail_on_incomplete=fail_on_incomplete,
-                      runtime=observed, jobs=jobs, runtime_problems=problems, executed_lines=lines)
+        analyse = partial(
+            scan, target, config=config, tls_targets=tls, baseline=known, strict_pqc=strict_pqc,
+            min_score=min_score, fail_on_incomplete=fail_on_incomplete, runtime=observed, jobs=jobs,
+            runtime_problems=problems, executed_lines=lines)
+        result = analyse()
+        unreached = [(f.asset.path, f.asset.line) for f in result.findings if "not-executed" in f.asset.flags]
+        # Seulement dans le conteneur : appeler une fonction au hasard sur la machine serait dangereux.
+        if unreached and image is not None and target is not None and not no_explore:
+            _announce(f"Appel des fonctions non testées ({len(unreached)} ligne(s) visée(s))…")
+            try:
+                found = runtime_execute.explore(target, unreached, image, explore_seconds)
+                result = analyse(
+                    generated=[a for a in map(runtime_merge.to_asset, found.events) if a is not None],
+                    generated_lines=found.lines)
+            except runtime_execute.ExecutionError as error:
+                _announce(f"Exploration impossible : {error}")
         cbom_text = None
         if not no_cbom or html_path:
             cbom_text = cbom.render(result)

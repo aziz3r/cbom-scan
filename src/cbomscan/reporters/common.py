@@ -37,6 +37,10 @@ def status_text(result: ScanResult, finding: Finding) -> str:
 def proof(finding: Finding) -> str:
     """Sur quoi repose ce résultat. Vide pour un fichier ou un serveur."""
     asset = finding.asset
+    if "generated" in asset.flags:
+        return "obtenu avec des valeurs inventées"
+    if "reached-by-generation" in asset.flags:
+        return "lu, atteint avec des valeurs inventées"
     if asset.source == "runtime" or "confirmed-at-runtime" in asset.flags:
         return "observé à l'exécution"
     if asset.source != "code":

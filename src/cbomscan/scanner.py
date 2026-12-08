@@ -38,6 +38,7 @@ OTHER_LANGUAGES = {".kt": "Kotlin", ".go": "Go", ".rs": "Rust", ".c": "C/C++", "
                    ".pm": "Perl", ".lua": "Lua", ".ex": "Elixir", ".exs": "Elixir", ".ps1": "PowerShell",
                    ".psm1": "PowerShell"}
 TEXT_SEARCH_RULE = "GN001"  # la désactiver coupe la recherche textuelle
+GENERATED_RULE = "GN002"  # la désactiver écarte les découvertes faites avec des valeurs inventées
 MAX_FILE_BYTES = 5_000_000
 MAX_TEXT_BYTES = 1_000_000  # recherche de secrets et de réglages dans les autres fichiers
 
@@ -208,6 +209,8 @@ def scan(
     jobs: int | None = None,
     runtime_problems: list[str] | None = None,
     executed_lines: dict[str, set[int]] | None = None,
+    generated: list[Asset] | None = None,
+    generated_lines: dict[str, set[int]] | None = None,
 ) -> ScanResult:
     started = time.perf_counter()
     config = config or Config()
@@ -318,7 +321,10 @@ def scan(
     coverage.runtime_problems += runtime_problems or []
     summary: dict[str, int] = {}
     if runtime is not None:
-        only_runtime, summary = merge([f.asset for f in findings], runtime, executed_lines)
+        if GENERATED_RULE in config.disabled_rules:
+            generated = None
+        only_runtime, summary = merge([f.asset for f in findings], runtime, executed_lines,
+                                      generated, generated_lines)
         # Une alerte « inconnu » que l'exécution a identifiée est remplacée par le fait observé.
         # Une alerte bloquante n'est jamais effacée : le journal vient du programme observé.
         findings = [f for f in findings if f.blocking or "resolved-at-runtime" not in f.asset.flags]
