@@ -5,6 +5,9 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 ## Non publié
 
 ### Corrigé
+- Oublis trouvés en comparant avec CBOMkit : clés reconstruites à partir de leurs nombres
+  (`RSAPublicNumbers`…), `aes_key_wrap`, `new SecretKeySpec` en AES et HMAC, et algorithme Java
+  transmis à travers des méthodes de la même classe.
 - **Une observation à l'exécution pouvait effacer une alerte bloquante** (`--runtime`) :
   par exemple une clé RSA-1024 écrite dans le code, si une autre taille était observée
   sur une ligne voisine.

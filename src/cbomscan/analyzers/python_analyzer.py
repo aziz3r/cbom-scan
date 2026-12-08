@@ -107,6 +107,10 @@ _HASHES = "cryptography.hazmat.primitives.hashes."
 _KDF = "cryptography.hazmat.primitives.kdf."
 _CIPHER_CONSTRUCTORS = {_CIPHERS + "Cipher", _CIPHERS + "base.Cipher"}
 
+KEY_NUMBERS = {"RSAPublicNumbers": ("RSA", "unknown"), "RSAPrivateNumbers": ("RSA", "unknown"),
+               "DSAPublicNumbers": ("DSA", "signature"), "DSAPrivateNumbers": ("DSA", "signature"),
+               "DHPublicNumbers": ("DH", "key-establishment"), "DHPrivateNumbers": ("DH", "key-establishment"),
+               "EllipticCurvePublicNumbers": ("EC", "unknown")}
 JWT_FAMILIES = {"HS": "HMAC", "RS": "RSA", "PS": "RSA", "ES": "ECDSA"}
 JWT_CURVES = {"ES256": "P-256", "ES384": "P-384", "ES512": "P-521", "ES256K": "secp256k1"}
 
@@ -582,6 +586,7 @@ class _Run:
             (exact("cryptography.hazmat.primitives.twofactor.hotp.HOTP",
                    "cryptography.hazmat.primitives.twofactor.totp.TOTP"), self.h_one_time_password),
             (prefix(_ASYM), self.h_pyca_asymmetric),
+            (prefix("cryptography.hazmat.primitives.keywrap.aes_key_"), self.h_key_wrap),
             (exact("cryptography.fernet.Fernet", "cryptography.fernet.Fernet.generate_key"), self.h_fernet),
             (prefix("Crypto.Hash."), self.h_dome_hash),
             (prefix("Crypto.Cipher."), self.h_dome_cipher),
@@ -861,6 +866,11 @@ class _Run:
                 self.emit(call.node, "ECDSA", usage="signature", symbol=call.fqn)
             else:
                 self.emit(call.node, "ECDH", usage="key-establishment", symbol=call.fqn)
+        elif rest in KEY_NUMBERS:  # clé reconstruite à partir de ses nombres (JWK, SSH…)
+            algorithm, usage = KEY_NUMBERS[rest]
+            curve, bits = self._curve(call.arg(2, "curve")) if algorithm == "EC" else (None, None)
+            self.emit(call.node, algorithm, curve=curve, key_size=bits, usage=usage, symbol=call.fqn,
+                      confidence="medium")
         elif module == "padding" and rest == "PKCS1v15":
             if self._is_encryption_padding(call.node):
                 self.emit(call.node, "RSA", usage="encryption", symbol=call.fqn,
@@ -872,6 +882,11 @@ class _Run:
                 info = PYCA_KEY_CLASSES.get(f"{parts[0]}.{parts[1]}")
                 if info:
                     self.emit(call.node, info[0], usage=info[1], symbol=call.fqn)
+
+    def h_key_wrap(self, call: Call) -> None:
+        """`aes_key_wrap(clé, …)` : de l'AES qui chiffre une autre clé."""
+        self.emit(call.node, "AES", key_size=self.key_bits(call.arg(0, "wrapping_key")), usage="encryption",
+                  symbol=call.fqn)
 
     def _key(self, call: Call, algorithm: str, size: Any, usage: str) -> None:
         known = type(size) is int

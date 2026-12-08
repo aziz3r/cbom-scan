@@ -37,6 +37,7 @@ KNOWN_CLASSES = {
 }
 UNSUPPORTED_PACKAGES = ("org.bouncycastle.crypto", "org.bouncycastle.pqc", "com.nimbusds", "io.jsonwebtoken",
                         "com.auth0.jwt", "org.jasypt", "com.google.crypto.tink", "org.springframework.security.crypto")
+MAX_WRAPPER_DEPTH = 5
 CURVES = {"secp192r1": ("P-192", 192), "secp224r1": ("P-224", 224), "secp256r1": ("P-256", 256),
           "secp384r1": ("P-384", 384), "secp521r1": ("P-521", 521), "secp256k1": ("secp256k1", 256)}
 PROTOCOLS = {"SSL": "SSLv3", "SSLv3": "SSLv3", "SSLv2": "SSLv2", "TLSv1": "TLSv1.0", "TLSv1.1": "TLSv1.1",
@@ -221,8 +222,11 @@ class _Run:
         self.t = tree
         self.out = out
         self._methods: dict[int, _MethodIndex] = {}
+        # (méthode, nombre d'arguments) -> (position de l'algorithme, classe JCA)
+        self.wrappers: dict[tuple[str, int], tuple[int, str]] = {}
 
     def visit(self) -> None:
+        self.wrappers = self.find_wrappers()
         for node in self.t.nodes:
             if node.type == "method_invocation":
                 self.on_invocation(node)
@@ -243,6 +247,67 @@ class _Run:
     def arguments(self, node: Node) -> list[Node]:
         arguments = node.child_by_field_name("arguments")
         return [a for a in arguments.named_children if "comment" not in a.type] if arguments is not None else []
+
+    # ── méthodes locales qui reçoivent le nom de l'algorithme ─────────────
+    def find_wrappers(self) -> dict[tuple[str, int], tuple[int, str]]:
+        """`getDigest(String a) { … MessageDigest.getInstance(a) … }` : l'algorithme est chez l'appelant.
+
+        La méthode peut aussi le transmettre à une autre méthode de ce genre.
+        """
+        candidates: list[tuple[tuple[str, int], dict[str, int], list[Node]]] = []
+        for method in self.t.nodes:
+            if method.type != "method_declaration":
+                continue
+            parameters = method.child_by_field_name("parameters")
+            body = method.child_by_field_name("body")
+            if parameters is None or body is None:
+                continue
+            formals = [p for p in parameters.named_children if p.type == "formal_parameter"]
+            strings = {text(p.child_by_field_name("name")): position for position, p in enumerate(formals)
+                       if text(p.child_by_field_name("type")) == "String"}
+            if strings:
+                calls = [n for n in walk(body) if n.type == "method_invocation"]
+                candidates.append(((text(method.child_by_field_name("name")), len(formals)), strings, calls))
+
+        found: dict[tuple[str, int], tuple[int, str]] = {}
+        for _ in range(MAX_WRAPPER_DEPTH):
+            added = False
+            for key, strings, calls in candidates:
+                for node in calls if key not in found else []:
+                    target = self.forwards_to(node, found)
+                    if target is None:
+                        continue
+                    argument, cls = target
+                    if argument.type == "identifier" and text(argument) in strings:
+                        found[key] = (strings[text(argument)], cls)
+                        added = True
+                        break
+            if not added:
+                break
+        return found
+
+    def forwards_to(self, node: Node, found: dict[tuple[str, int], tuple[int, str]]) -> tuple[Node, str] | None:
+        """(argument qui porte l'algorithme, classe JCA) si cet appel le consomme."""
+        name = text(node.child_by_field_name("name"))
+        owner = node.child_by_field_name("object")
+        args = self.arguments(node)
+        cls = self.t.class_name(owner)
+        if name == "getInstance" and cls is not None and args:
+            return args[0], cls
+        known = found.get((name, len(args)))
+        return (args[known[0]], known[1]) if known and self.is_own_method(owner) else None
+
+    def is_own_method(self, owner: Node | None) -> bool:
+        return owner is None or owner.type == "this" or text(owner) in self.t.local_classes
+
+    def through_wrapper(self, node: Node, name: str, owner: Node | None, args: list[Node]) -> None:
+        wrapper = self.wrappers.get((name, len(args)))
+        if wrapper is None or not self.is_own_method(owner):
+            return
+        position, cls = wrapper
+        # Sans valeur connue, la méthode elle-même est déjà signalée comme non résolue.
+        if isinstance(self.t.value(args[position]), str):
+            self.get_instance(node, cls, [args[position]])
 
     # ── index par méthode, construit une seule fois ───────────────────────
     def method_scope(self, node: Node) -> Node:
@@ -300,6 +365,7 @@ class _Run:
         owner = node.child_by_field_name("object")
         args = self.arguments(node)
         cls = self.t.class_name(owner)
+        self.through_wrapper(node, name, owner, args)
         if name == "getInstance" and cls is not None:
             self.get_instance(node, cls, args)
         elif cls == "DigestUtils":
@@ -467,8 +533,19 @@ class _Run:
         elif cls == "SecretKeySpec":
             args = self.arguments(node)
             value = self.t.value(args[-1]) if args else UNKNOWN
-            if isinstance(value, str) and value.upper() in {"DES", "DESEDE", "RC4", "ARCFOUR", "RC2", "BLOWFISH"}:
-                self.out.emit(node, CIPHERS[value.upper()], usage="encryption", symbol="new SecretKeySpec")
+            if isinstance(value, str):
+                self.secret_key(node, value.upper())
+
+    def secret_key(self, node: Node, upper: str) -> None:
+        """`new SecretKeySpec(octets, "AES" | "HmacSHA256")`."""
+        calls = self.method_index(self.method_scope(node)).calls
+        mac = upper.startswith("HMAC")
+        # Déjà dit, avec plus de détails, par le Cipher ou le Mac de la même méthode.
+        used = calls.get("Mac.getInstance" if mac else "Cipher.getInstance")
+        if mac and not used:
+            self.out.hmac(node, hash_name(upper.removeprefix("HMAC").lstrip("-")), "new SecretKeySpec")
+        elif upper in CIPHERS and (not used or upper != "AES"):
+            self.out.emit(node, CIPHERS[upper], usage="encryption", symbol="new SecretKeySpec")
 
     def insecure_random(self, node: Node, symbol: str) -> None:
         names = list(self.t.scope_of(node).names())

@@ -245,3 +245,44 @@ Essayés sur des fichiers déjà présents sur la machine, relecture par l'auteu
 - services de clés : **exemples seulement**.
 
 Les oublis n'ont été mesurés pour aucun de ces ajouts.
+
+## 11. Comparaison avec CBOMkit
+
+Image `ghcr.io/cbomkit/cbomkit-action@sha256:349cd454bd574ff3011c535bf445328e49031f3f09dfb7285c8a0753a77b32aa`,
+sans réseau, 2 Go de mémoire. Fichiers de test écartés des deux côtés (CBOMkit les exclut par défaut).
+Django : CBOMkit a échoué après 12 minutes. Java : sans compilation préalable, ce qui le désavantage.
+
+```bash
+python benchmarks/compare_cbomkit.py --ours a.json --theirs b.json --root projet --skip-tests
+```
+
+Sur 7 projets Python et 2 projets Java, CBOMkit annonce 55 usages ; nous en avons 8 au même endroit.
+Les 47 autres ont été relus un par un :
+
+| Nature | Nombre |
+|---|--:|
+| Oubli réel : clé RSA reconstruite (`RSAPublicNumbers`, `RSAPrivateNumbers`) | 14 |
+| Oubli réel : Java, constante passée à une méthode locale (`getDigest(SHA_1)`) | 10 |
+| Oubli réel : Java, `new SecretKeySpec(…, "HmacSHA256" / "AES")` | 9 |
+| Oubli réel : `aes_key_wrap`, hachage interne d'un `HKDF`, génération de clé DSA | 3 |
+| Erreur de CBOMkit : courbes et hachages annoncés sur une génération ML-KEM | 11 |
+
+**Soit 36 oublis réels sur 44 usages corrects trouvés par CBOMkit.** Les 98 à 99 % de rappel mesurés plus
+haut ne valaient que pour les motifs connus de notre détecteur de référence, écrit par la même personne.
+
+En sens inverse, nous signalons 169 usages que CBOMkit ne donne pas ; ils n'ont pas été relus ici.
+
+### Après correction
+
+| | Avant | Après |
+|---|--:|--:|
+| Python : usages de CBOMkit retrouvés (36) | 8 | 23 |
+| Java (19) | 0 | 16 |
+
+Les 16 écarts restants : 11 erreurs de CBOMkit ; 3 `SecretKeySpec` HMAC dont il liste le hachage à part
+alors que nous disons `HMAC-SHA-256` ; 1 hachage d'un `HKDF`, noté dans son entrée et non à part ;
+1 génération de clé DSA à l'intérieur de la bibliothèque `cryptography`, toujours manquée.
+
+**Ces corrections ont été écrites en lisant ces mêmes écarts.** Le résultat montre qu'ils sont comblés,
+pas que le rappel est bon sur du code nouveau : aucune mesure sur des projets non observés n'a été faite.
+
