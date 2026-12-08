@@ -29,7 +29,7 @@ from ..models import Asset
 # négatifs, noms d'attributs hors norme). Ce sont précisément les objets qu'un
 # inventaire doit lire : ces messages précis sont du bruit, les autres restent visibles.
 _NOISY_WARNINGS = (r"Diffie-Hellman over finite fields", r"SSH DSA keys", r"Parsed a serial number",
-                   r"Attribute's length must be")
+                   r"Attribute's length must be", r"DSA is deprecated")
 
 
 def silence_known_library_warnings() -> None:
