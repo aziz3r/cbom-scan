@@ -1,3 +1,5 @@
+"""Politique et scores : ordre des règles, pénalités, plafonds et priorité de migration."""
+
 import datetime as dt
 
 import pytest

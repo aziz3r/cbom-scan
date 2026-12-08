@@ -1,3 +1,5 @@
+"""Inventaire des bibliothèques cryptographiques déclarées par un projet."""
+
 import json
 
 import pytest

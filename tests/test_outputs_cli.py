@@ -1,3 +1,5 @@
+"""Rapports produits et codes de sortie de la ligne de commande."""
+
 import json
 
 import pytest

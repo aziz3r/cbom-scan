@@ -1,3 +1,5 @@
+"""Certificats, clés et inspection TLS d'un serveur local."""
+
 import json
 import socket
 import ssl

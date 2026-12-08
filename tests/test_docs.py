@@ -1,3 +1,5 @@
+"""La documentation des règles correspond à la politique appliquée."""
+
 import importlib.util
 
 from conftest import ROOT

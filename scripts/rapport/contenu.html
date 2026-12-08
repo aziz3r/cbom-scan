@@ -1,168 +1,259 @@
 <div class="garde">
   <h1>cbom-scan</h1>
   <div class="sous">Inventaire cryptographique et préparation post-quantique</div>
-  <p>Rapport de projet : contexte, notions, conception, fonctionnement détaillé, mode d'emploi,
-     sécurité, mesures de qualité et limites.</p>
+  <p>Rapport de projet : contexte, notions, état de l'art, conception, fonctionnement détaillé, mode d'emploi,
+     scénarios, sécurité, tests, mesures et limites.</p>
+  <img src="{{docs}}/captures/interface-scores.jpg" alt="">
   <p class="pied">Version {{version}} · Décembre 2026<br>github.com/aziz3r/cbom-scan · Licence Apache 2.0</p>
 </div>
 
-<div class="sommaire" style="break-before: page">
-<h1>Sommaire</h1>
-<ol>
-  <li><a href="#resume">Résumé</a></li>
-  <li><a href="#contexte">Contexte et problème</a></li>
-  <li><a href="#notions">Les notions à connaître</a></li>
-  <li><a href="#objectifs">Objectifs et périmètre</a></li>
-  <li><a href="#ensemble">Vue d'ensemble</a></li>
-  <li><a href="#lecture">La lecture du code</a></li>
-  <li><a href="#execution">L'exécution des tests</a></li>
-  <li><a href="#jugement">Le jugement : règles, scores et verdict</a></li>
-  <li><a href="#emploi">Mode d'emploi</a></li>
-  <li><a href="#exemple">Un exemple commenté</a></li>
-  <li><a href="#securite">Sécurité de l'outil</a></li>
-  <li><a href="#technique">Conception technique</a></li>
-  <li><a href="#qualite">Tests et mesures</a></li>
-  <li><a href="#lecons">Difficultés rencontrées</a></li>
-  <li><a href="#limites">Limites et perspectives</a></li>
-  <li><a href="#annexes">Annexes : règles, algorithmes, glossaire</a></li>
-</ol>
-</div>
+<div class="tdm"><h1>Sommaire</h1>{{sommaire}}</div>
+<div class="tdm figures"><h1>Table des figures</h1>{{figures}}</div>
 
-<h1 id="resume">1. Résumé</h1>
+<h1 id="c1">1. Résumé</h1>
 <p><b>cbom-scan</b> répond à trois questions sur un projet logiciel : <i>où</i> la cryptographie est-elle
 utilisée, <i>qu'est-ce qui</i> est faible aujourd'hui ou vulnérable demain, et <i>cette modification</i>
 ajoute-t-elle un problème ?</p>
-<p>Pour cela, l'outil exécute les tests du projet dans un conteneur sans réseau et observe les fonctions
-cryptographiques réellement appelées ; il lit ensuite tout le code pour trouver ce que les tests n'ont pas
-touché ; il juge chaque usage selon une politique lisible ; il produit un inventaire au format standard
-CycloneDX (une « nomenclature cryptographique », ou CBOM) ; enfin il peut bloquer une Pull Request.</p>
-<p>Chaque résultat indique sur quelle preuve il repose, et ce que l'outil n'a pas pu voir est écrit dans le
-rapport. Un résultat sans alerte ne signifie jamais « ce projet est sûr ».</p>
+<p>L'outil exécute les tests du projet dans un conteneur sans réseau et observe les fonctions cryptographiques
+réellement appelées. Il lit ensuite tout le code pour trouver ce que les tests n'ont pas touché, juge chaque
+usage selon une politique lisible, produit un inventaire au format standard CycloneDX (une nomenclature
+cryptographique, ou CBOM) et peut bloquer une Pull Request.</p>
+<div class="chiffres">
+  <div><b>{{nombre_regles}}</b>règles de jugement</div>
+  <div><b>{{nombre_algorithmes}}</b>algorithmes au catalogue</div>
+  <div><b>{{total_tests}}</b>tests automatiques</div>
+  <div><b>93 %</b>du code couvert</div>
+  <div><b>4</b>langages analysés en profondeur</div>
+  <div><b>16</b>autres, par recherche de noms</div>
+  <div><b>{{lignes}}</b>lignes de Python</div>
+  <div><b>7</b>formats de sortie</div>
+</div>
 <table>
-  <tr><th>Langages analysés en profondeur</th><td>Python, JavaScript, TypeScript, Java</td></tr>
-  <tr><th>Autres contenus</th><td>shell, Dockerfile, SQL, certificats, clés, réglages TLS, programmes compilés (indices)</td></tr>
+  <tr><th>Analyse approfondie</th><td>Python, JavaScript, TypeScript, Java</td></tr>
+  <tr><th>Autres contenus</th><td>shell, Dockerfile, SQL, certificats, clés, réglages TLS, serveurs TLS, programmes compilés (indices)</td></tr>
   <tr><th>Sorties</th><td>terminal, CBOM CycloneDX 1.6, SARIF, commentaire de PR, JSON, HTML, interface web locale</td></tr>
-  <tr><th>Politique</th><td>{{nombre_regles}} règles dans un fichier YAML</td></tr>
+  <tr><th>Utilisation</th><td>ligne de commande, GitHub Action, image Docker, interface locale</td></tr>
 </table>
+<div class="note">Chaque résultat indique sur quelle preuve il repose, et ce que l'outil n'a pas pu voir est écrit
+dans le rapport. Un résultat sans alerte ne signifie jamais « ce projet est sûr ».</div>
 
-<h1 id="contexte">2. Contexte et problème</h1>
-<h2>La cryptographie est partout, et rarement inventoriée</h2>
-<p>Mots de passe hachés, connexions HTTPS, jetons de session, fichiers chiffrés, signatures : un projet ordinaire
-utilise de la cryptographie à des dizaines d'endroits, souvent écrits à des époques différentes. Certains
-algorithmes autrefois recommandés sont aujourd'hui cassés (MD5, SHA-1 pour les signatures, DES, RC4). Pour les
-remplacer, il faut d'abord savoir où ils sont.</p>
-<h2>L'ordinateur quantique</h2>
-<p>Un ordinateur quantique suffisamment puissant casserait les algorithmes à clé publique les plus répandus :
-RSA, Diffie-Hellman et les courbes elliptiques. Personne ne sait quand il existera. Mais des données chiffrées
-interceptées aujourd'hui peuvent être conservées puis déchiffrées plus tard : c'est la menace
-« collecter maintenant, déchiffrer plus tard ».</p>
-<p>En août 2024, le NIST a publié les premières normes post-quantiques : FIPS 203 (ML-KEM, pour échanger une
-clé), FIPS 204 (ML-DSA) et FIPS 205 (SLH-DSA), pour signer.</p>
-<h2>Quand faut-il commencer ? L'inégalité de Mosca</h2>
-<div class="note">Soit X la durée pendant laquelle les données doivent rester secrètes, Y la durée nécessaire
-pour migrer, et Z le nombre d'années avant un ordinateur quantique capable d'attaquer.
-<b>Si X + Y &gt; Z, il est déjà tard.</b></div>
-<p>Z est une hypothèse que chaque organisation doit choisir : l'outil ne la devine pas. Il sert à fixer une
-priorité de migration pour chaque usage vulnérable.</p>
+<h1 id="c2">2. Contexte et problématique</h1>
+<h2>2.1 La cryptographie est partout, et rarement inventoriée</h2>
+<p>Mots de passe hachés, connexions HTTPS, jetons de session, fichiers chiffrés, mises à jour signées : un
+projet ordinaire utilise de la cryptographie à des dizaines d'endroits, écrits à des époques différentes par des
+personnes différentes. Rares sont les équipes capables d'en donner la liste.</p>
+<h2>2.2 Des algorithmes qui vieillissent</h2>
+<table>
+  <thead><tr><th>Élément</th><th>Pourquoi il faut le retirer</th><th>Repère</th></tr></thead>
+  <tbody>
+  <tr><td>MD5</td><td>des collisions se calculent en pratique</td><td>RFC 6151</td></tr>
+  <tr><td>SHA-1</td><td>première collision publiée en 2017 (SHAttered)</td><td>NIST SP 800-131A</td></tr>
+  <tr><td>DES</td><td>clé de 56 bits, trop courte pour résister à une recherche exhaustive</td><td>NIST SP 800-131A</td></tr>
+  <tr><td>RC4</td><td>biais statistiques exploitables, interdit dans TLS</td><td>RFC 7465</td></tr>
+  <tr><td>TLS 1.0 et 1.1</td><td>protocoles officiellement abandonnés</td><td>RFC 8996</td></tr>
+  <tr><td>Mode ECB</td><td>deux blocs identiques donnent deux blocs chiffrés identiques</td><td>NIST SP 800-38A</td></tr>
+  </tbody>
+</table>
+<h2>2.3 La menace quantique</h2>
+<p>L'algorithme de Shor, exécuté sur un ordinateur quantique suffisamment grand, casserait RSA, Diffie-Hellman
+et les courbes elliptiques. Le chiffrement symétrique et le hachage sont beaucoup moins touchés (algorithme de
+Grover) : il suffit d'allonger les clés. Personne ne sait quand une telle machine existera, mais des données
+chiffrées interceptées aujourd'hui peuvent être conservées puis déchiffrées plus tard.</p>
+<figure><img src="{{docs}}/rapport/figures/menace.svg"><figcaption>La collecte d'aujourd'hui et l'inégalité de Mosca</figcaption></figure>
+<p>En août 2024, le NIST a publié les premières normes post-quantiques : FIPS 203 (ML-KEM) pour établir une clé,
+FIPS 204 (ML-DSA) et FIPS 205 (SLH-DSA) pour signer. HQC a été retenu en 2025 comme mécanisme de secours.</p>
+<h2>2.4 La problématique</h2>
+<div class="note"><b>Comment savoir, sur un projet réel et à chaque modification, quelle cryptographie est
+utilisée, avec quelle gravité et avec quelle certitude ?</b></div>
+<p>Une simple recherche de texte ne suffit pas : le nom de l'algorithme n'est pas toujours écrit, un même nom
+peut être anodin ou grave selon l'usage, et un outil qui ne dit pas ce qu'il n'a pas vu donne une fausse
+assurance.</p>
 
-<h1 id="notions">3. Les notions à connaître</h1>
+<h1 id="c3">3. Les notions à connaître</h1>
 <table>
   <thead><tr><th>Notion</th><th>En clair</th><th>Exemples</th></tr></thead>
   <tbody>
   <tr><td>Hachage</td><td>une empreinte courte d'une donnée, non réversible</td><td>SHA-256 (correct), MD5 et SHA-1 (cassés)</td></tr>
   <tr><td>Chiffrement symétrique</td><td>la même clé chiffre et déchiffre</td><td>AES (correct), DES et RC4 (à retirer)</td></tr>
   <tr><td>Mode de chiffrement</td><td>la manière d'enchaîner les blocs</td><td>GCM (correct), ECB (laisse voir les motifs)</td></tr>
+  <tr><td>Chiffrement authentifié</td><td>chiffre et détecte toute modification</td><td>AES-GCM, ChaCha20-Poly1305</td></tr>
   <tr><td>Nonce</td><td>un nombre à n'utiliser qu'une fois avec une clé donnée</td><td>le répéter détruit la sécurité d'AES-GCM</td></tr>
-  <tr><td>Clé publique</td><td>une paire de clés : l'une publique, l'autre secrète</td><td>RSA, ECDSA : vulnérables au quantique</td></tr>
-  <tr><td>Dérivation de clé</td><td>transformer un mot de passe en clé, lentement exprès</td><td>Argon2id, PBKDF2, scrypt</td></tr>
+  <tr><td>Clé publique</td><td>une paire de clés : l'une publique, l'autre secrète</td><td>RSA, ECDSA, vulnérables au quantique</td></tr>
+  <tr><td>Signature</td><td>prouver l'auteur et l'intégrité d'un message</td><td>ECDSA, Ed25519, ML-DSA</td></tr>
+  <tr><td>Établissement de clé</td><td>convenir d'un secret à distance</td><td>ECDH, X25519, ML-KEM</td></tr>
+  <tr><td>Schéma hybride</td><td>un algorithme classique et un post-quantique ensemble</td><td>X25519 + ML-KEM-768</td></tr>
+  <tr><td>Dérivation de clé</td><td>transformer un mot de passe en clé, lentement exprès</td><td>Argon2id, scrypt, PBKDF2</td></tr>
   <tr><td>MAC</td><td>prouver qu'un message vient du détenteur d'une clé</td><td>HMAC-SHA-256</td></tr>
-  <tr><td>TLS et certificat</td><td>la protection de HTTPS ; le certificat prouve l'identité du serveur</td><td>TLS 1.2 et 1.3 ; vérification à ne jamais désactiver</td></tr>
-  <tr><td>CBOM</td><td>la liste des « ingrédients cryptographiques » d'un logiciel</td><td>format CycloneDX 1.6</td></tr>
-  <tr><td>SARIF</td><td>un format de résultats d'analyse que GitHub affiche dans le code</td><td></td></tr>
-  <tr><td>Pull Request (PR)</td><td>une modification proposée, relue avant d'être intégrée</td><td></td></tr>
+  <tr><td>TLS et certificat</td><td>la protection de HTTPS ; le certificat prouve l'identité du serveur</td><td>TLS 1.2 et 1.3</td></tr>
+  <tr><td>CBOM</td><td>la liste des ingrédients cryptographiques d'un logiciel</td><td>CycloneDX 1.6</td></tr>
+  <tr><td>SARIF</td><td>un format de résultats que GitHub affiche dans le code</td><td>version 2.1.0</td></tr>
+  <tr><td>Pull Request</td><td>une modification proposée, relue avant intégration</td><td></td></tr>
   <tr><td>Analyse statique</td><td>lire le code sans l'exécuter</td><td></td></tr>
   <tr><td>Analyse dynamique</td><td>exécuter le code et observer ce qu'il fait</td><td></td></tr>
   </tbody>
 </table>
 
-<h1 id="objectifs">4. Objectifs et périmètre</h1>
-<ol>
-  <li>Produire un inventaire cryptographique fiable et standard.</li>
-  <li>Distinguer le danger actuel et l'exposition quantique, sans les mélanger dans un seul chiffre.</li>
-  <li>Empêcher l'apparition de nouveaux problèmes sans bloquer un projet sur sa dette existante.</li>
-  <li>Dire honnêtement ce qui n'a pas été vu.</li>
-  <li>Ne jamais faire sortir une clé, un mot de passe ou une donnée.</li>
-</ol>
-<p><b>Hors périmètre :</b> la recherche de vulnérabilités dans les bibliothèques (CVE), la gestion des clés
-(stockage, rotation), les canaux auxiliaires, la preuve formelle et la certification de conformité.</p>
+<h1 id="c4">4. Cahier des charges</h1>
+<h2>4.1 Exigences fonctionnelles</h2>
+<table>
+  <thead><tr><th>Réf.</th><th>Exigence</th></tr></thead>
+  <tbody>
+  <tr><td>F1</td><td>Inventorier les algorithmes, protocoles, certificats et clés d'un projet</td></tr>
+  <tr><td>F2</td><td>Juger chaque usage selon son contexte, sur deux axes séparés (actuel et quantique)</td></tr>
+  <tr><td>F3</td><td>Produire un CBOM CycloneDX valide</td></tr>
+  <tr><td>F4</td><td>Bloquer les Pull Requests qui ajoutent un problème, sans bloquer sur la dette existante</td></tr>
+  <tr><td>F5</td><td>Observer ce que le programme fait réellement, en plus de lire le code</td></tr>
+  <tr><td>F6</td><td>Proposer une recommandation pour chaque problème</td></tr>
+  </tbody>
+</table>
+<h2>4.2 Exigences non fonctionnelles</h2>
+<table>
+  <thead><tr><th>Réf.</th><th>Exigence</th></tr></thead>
+  <tbody>
+  <tr><td>N1</td><td>Aucune clé, aucun mot de passe, aucune donnée ne sort de l'analyse</td></tr>
+  <tr><td>N2</td><td>Un dépôt hostile ne doit ni exécuter de commande sur la machine ni bloquer l'outil</td></tr>
+  <tr><td>N3</td><td>Ne jamais déclarer conforme ce qui n'est pas connu</td></tr>
+  <tr><td>N4</td><td>Dire ce qui n'a pas été analysé</td></tr>
+  <tr><td>N5</td><td>Une politique lisible et modifiable sans programmer</td></tr>
+  <tr><td>N6</td><td>Une durée compatible avec une intégration continue</td></tr>
+  </tbody>
+</table>
+<h2>4.3 Hors périmètre</h2>
+<p>La recherche de vulnérabilités connues dans les bibliothèques (CVE), la gestion et la rotation des clés, les
+canaux auxiliaires, la preuve formelle et la certification de conformité.</p>
 
-<h1 id="ensemble">5. Vue d'ensemble</h1>
-<figure><img src="{{docs}}/architecture.svg"><figcaption>Des fichiers au verdict</figcaption></figure>
+<h1 id="c5">5. État de l'art</h1>
+<table>
+  <thead><tr><th>Outil</th><th>Nature</th><th>Rapport avec le projet</th></tr></thead>
+  <tbody>
+  <tr><td>CodeQL, Semgrep</td><td>analyseurs de sécurité généralistes, avec des règles cryptographiques</td><td>puissants pour suivre des données, mais ne produisent pas un inventaire cryptographique en eux-mêmes</td></tr>
+  <tr><td>CBOMkit (PQCA)</td><td>génération de CBOM, notamment pour Java et Python</td><td>le plus proche ; utilisé ici comme point de comparaison</td></tr>
+  <tr><td>cdxgen (OWASP)</td><td>génération de nomenclatures logicielles CycloneDX</td><td>inventaire de composants au sens large</td></tr>
+  </tbody>
+</table>
+<p>cbom-scan vise un créneau précis : un contrôle de Pull Request léger, sans serveur, qui combine lecture et
+exécution, propose des recommandations selon l'usage et une priorité de migration, avec une politique en YAML.
+La comparaison chiffrée avec CBOMkit figure au chapitre 15.</p>
+
+<h1 id="c6">6. Vue d'ensemble</h1>
+<figure><img src="{{docs}}/architecture.svg"><figcaption>Architecture : des fichiers au verdict</figcaption></figure>
 <p>La règle de conception centrale est la séparation entre les <b>faits</b> et le <b>jugement</b>. Un analyseur
 rapporte « MD5 à la ligne 12, utilisé sur un mot de passe » ; il ne dit pas si c'est grave. La politique, dans
-<code>rules.yaml</code>, en décide. On peut ainsi discuter et modifier un jugement sans toucher au code
-d'analyse.</p>
+<code>rules.yaml</code>, en décide.</p>
 <figure><img src="{{docs}}/parcours.svg"><figcaption>Les six étapes d'une commande et les niveaux de preuve</figcaption></figure>
+<h2>Technologies</h2>
+<table>
+  <thead><tr><th>Technologie</th><th>Rôle</th><th>Raison du choix</th></tr></thead>
+  <tbody>
+  <tr><td>Python 3.11+</td><td>langage de l'outil</td><td>écosystème cryptographique et d'analyse</td></tr>
+  <tr><td>Tree-sitter</td><td>arbres syntaxiques</td><td>une même méthode pour plusieurs langages, tolérante aux erreurs</td></tr>
+  <tr><td>cryptography</td><td>lecture des certificats et des clés</td><td>bibliothèque de référence</td></tr>
+  <tr><td>cyclonedx-python-lib</td><td>CBOM et validation du schéma</td><td>bibliothèque du standard</td></tr>
+  <tr><td>Typer et Rich</td><td>ligne de commande et affichage</td><td>aide et tableaux lisibles</td></tr>
+  <tr><td>Docker</td><td>isolation de l'exécution</td><td>disponible en local et en CI</td></tr>
+  <tr><td>GitHub Actions</td><td>contrôle des Pull Requests</td><td>au plus près du développement</td></tr>
+  <tr><td>pytest, Hypothesis, ruff, mypy</td><td>qualité</td><td>tests d'exemples et de propriétés, style et types</td></tr>
+  </tbody>
+</table>
 
-<h1 id="lecture">6. La lecture du code</h1>
-<h2>6.1 Quels fichiers sont lus</h2>
+<h1 id="c7">7. L'analyse du code</h1>
+<h2>7.1 Quels fichiers sont lus</h2>
 <p>Le projet est parcouru en tenant compte de Git : les dossiers de dépendances sont ignorés sauf s'ils sont
-suivis, <code>build/</code> et <code>dist/</code> sont lus sauf si Git les ignore, et les liens symboliques ne sont
-jamais suivis. Au-delà de 300 fichiers, l'analyse est répartie sur plusieurs processus.</p>
-<h2>6.2 L'arbre syntaxique plutôt que le texte</h2>
-<p>La bibliothèque Tree-sitter transforme chaque fichier en un arbre : « ceci est un appel, ceci un argument,
-ceci un commentaire ». L'outil résout ensuite les portées, les alias d'import et les constantes, y compris
-d'un fichier à l'autre.</p>
-<pre><code>import hashlib as h
-ALGO = "md5"                    # dans un autre fichier, au besoin
-h.new(ALGO, mot_de_passe)       # reconnu : MD5 sur un mot de passe</code></pre>
-<p>Un nom dans un commentaire n'est pas compté. Quand une valeur ne peut pas être déterminée, l'actif est
-marqué « inconnu » : il n'est jamais déclaré conforme. Le code construit à l'exécution et les bibliothèques
-non prises en charge sont listés comme <b>zones aveugles</b>.</p>
-<h2>6.3 Les autres contenus</h2>
+suivis, <code>build/</code> et <code>dist/</code> sont lus sauf si Git les ignore, les liens symboliques ne sont
+jamais suivis, et les fichiers trop volumineux sont signalés. Au-delà de 300 fichiers, l'analyse est répartie
+sur plusieurs processus, avec des résultats identiques.</p>
+<h2>7.2 De la ligne de code au fait</h2>
+<figure><img src="{{docs}}/rapport/figures/analyse-statique.svg"><figcaption>Les trois temps de l'analyse statique</figcaption></figure>
+<h2>7.3 Python : au-delà de l'écriture directe</h2>
+<table>
+  <thead><tr><th>Écriture</th><th>Ce que l'outil comprend</th></tr></thead>
+  <tbody>
+  <tr><td><code>import hashlib as h; h.md5(x)</code></td><td>alias d'import</td></tr>
+  <tr><td><code>f = hashlib.sha1; f(x)</code></td><td>fonction rangée dans une variable</td></tr>
+  <tr><td><code>getattr(hashlib, "md5")(x)</code></td><td>accès par nom constant</td></tr>
+  <tr><td><code>ALGOS = {"a": hashlib.md5}</code></td><td>dictionnaire de fonctions</td></tr>
+  <tr><td><code>from reglages import ALGO</code></td><td>constante d'un autre fichier</td></tr>
+  <tr><td><code>self.hasher = hashlib.sha1</code></td><td>attribut d'objet</td></tr>
+  <tr><td><code>hashlib.md5(x, usedforsecurity=False)</code></td><td>usage hors sécurité : information, pas alerte</td></tr>
+  <tr><td><code>hashlib.sha256(mot_de_passe)</code></td><td>mot de passe haché trop vite : critique</td></tr>
+  <tr><td><code>hashlib.new(os.environ["A"], x)</code></td><td>inconnu à la lecture : « à vérifier », résolu par l'exécution</td></tr>
+  </tbody>
+</table>
+<h2>7.4 JavaScript, TypeScript et Java</h2>
+<p>En JavaScript et TypeScript : le module <code>crypto</code> de Node, Web Crypto, les options TLS,
+<code>jsonwebtoken</code>, CryptoJS, bcrypt et argon2, avec le suivi des modules relatifs. En Java : les API
+JCA et JCE (<code>MessageDigest</code>, <code>Cipher</code>, <code>KeyPairGenerator</code>, <code>Signature</code>,
+<code>Mac</code>, <code>SecretKeySpec</code>, <code>SSLContext</code>), les vérificateurs de certificats
+permissifs, commons-codec et Guava ; un algorithme transmis d'une méthode à l'autre est suivi.</p>
+<h2>7.5 Scripts, requêtes et autres langages</h2>
+<p>Les scripts shell sont découpés en commandes avec leurs options, les requêtes SQL en appels de fonctions. Dans
+les langages sans analyseur, seule une recherche de noms est faite, présentée comme telle.</p>
+<figure><img src="{{docs}}/captures/rapport/terminal-contenus.jpg"><figcaption>Shell, Dockerfile, SQL et un fichier Go analysés ensemble</figcaption></figure>
+<h2>7.6 Certificats, clés et configurations</h2>
 <table>
   <thead><tr><th>Contenu</th><th>Ce que l'outil en tire</th></tr></thead>
   <tbody>
   <tr><td>Certificats et clés (PEM, DER, PKCS#12)</td><td>algorithme, taille, expiration, signature ; le contenu d'une clé privée ne sort jamais</td></tr>
-  <tr><td>Configurations nginx, Apache, HAProxy, .env</td><td>protocoles et suites TLS faibles, vérification désactivée</td></tr>
-  <tr><td>Serveur TLS (option <code>--tls</code>)</td><td>versions acceptées, certificat, échange de clés ; sur des serveurs autorisés uniquement</td></tr>
-  <tr><td>Scripts shell et instructions RUN</td><td>commandes et options : <code>openssl</code>, <code>curl -k</code>, <code>ssh-keygen</code>, <code>md5sum</code>…</td></tr>
-  <tr><td>SQL</td><td><code>MD5()</code>, <code>HASHBYTES</code>, <code>gen_salt</code>, <code>encrypt</code> de pgcrypto…</td></tr>
-  <tr><td>AWS, Azure, Google KMS, PKCS#11 (Python)</td><td>l'algorithme demandé dans le code</td></tr>
-  <tr><td>Clés écrites en dur (Python)</td><td>une clé littérale passée à un chiffrement, un HMAC ou un JWT ; sa valeur n'est pas conservée</td></tr>
-  <tr><td>Programmes compilés</td><td>symboles et tables de constantes connus ; un indice seulement</td></tr>
-  <tr><td>Autres langages (Go, C#, PHP, Rust…)</td><td>recherche de noms d'algorithmes risqués ; un indice seulement</td></tr>
+  <tr><td>Clés privées écrites dans le code ou la configuration</td><td>emplacement et type seulement</td></tr>
+  <tr><td>nginx, Apache, HAProxy, .env</td><td>protocoles et suites faibles, vérification désactivée</td></tr>
   <tr><td>Fichiers de dépendances</td><td>bibliothèques cryptographiques déclarées, inscrites dans le CBOM</td></tr>
   </tbody>
 </table>
+<h2>7.7 Inspecter un serveur TLS</h2>
+<p>L'option <code>--tls</code> se connecte à un serveur, essaie les versions du protocole, lit le certificat et
+l'échange de clés. Elle ne doit être utilisée que sur des serveurs que l'on possède ou que l'on est autorisé à
+tester. La capture suivante porte sur un serveur lancé pour l'occasion sur la machine.</p>
+<figure><img src="{{docs}}/captures/rapport/terminal-tls.jpg"><figcaption>Inspection d'un serveur local au certificat auto-signé, proche de l'expiration</figcaption></figure>
+<h2>7.8 Clés en dur, services de clés et programmes compilés</h2>
+<p>En Python, une clé littérale passée à un chiffrement, un HMAC ou un JWT est signalée, sans que sa valeur soit
+conservée. Les appels à AWS, Azure et Google KMS ou à un module PKCS#11 sont reconnus :</p>
+<pre><code>kms = boto3.client("kms")
+kms.sign(KeyId=cle, Message=m, SigningAlgorithm="RSASSA_PKCS1_V1_5_SHA_1")
+# → RSA (signature) et SHA-1 (critique)</code></pre>
+<p>Dans un programme compilé, l'outil cherche des symboles et des tables de constantes connus : c'est un indice,
+jamais bloquant.</p>
 
-<h1 id="execution">7. L'exécution des tests</h1>
+<h1 id="c8">8. L'exécution des tests</h1>
 <p>Certains algorithmes ne sont connus qu'au moment où le programme tourne : une variable d'environnement, un
 fichier de configuration, un appel construit. L'outil exécute donc les tests du projet, par défaut.</p>
 <figure><img src="{{docs}}/execution.svg"><figcaption>Préparation avec réseau, exécution sans réseau</figcaption></figure>
-<h2>7.1 Les étapes</h2>
-<ol>
-  <li><b>Détection</b> des tests : <code>pytest</code> ou <code>npm test</code> ; <code>--execute</code> les remplace.</li>
-  <li><b>Image Docker</b> préparée à partir des dépendances Python, réutilisée tant qu'elles ne changent pas.</li>
-  <li><b>Exécution</b> sur une copie du projet, sans réseau, sans privilège, avec des limites de mémoire,
-      de processus et de durée.</li>
-  <li><b>Observation</b> par des « mouchards » posés sur <code>hashlib</code>, <code>hmac</code>, <code>ssl</code>,
-      <code>cryptography</code>, PyCryptodome et PyJWT, et relevé des lignes exécutées (Python 3.12 et plus).</li>
-</ol>
-<p>Pour Node et Java, les mouchards existent aussi (<code>NODE_OPTIONS</code> ; Java Flight Recorder et un agent),
-mais l'image doit être fournie avec <code>--sandbox</code>.</p>
-<h2>7.2 Le nonce réutilisé</h2>
-<p>Pendant l'exécution, l'outil retient en mémoire une empreinte salée de chaque couple (clé, nonce) employé
-avec AES-GCM, AES-CCM, AES-OCB ou ChaCha20-Poly1305. Si le même couple sert à deux messages différents, la
-règle <code>CR018</code> se déclenche. Aucune clé ni aucun message n'est écrit.</p>
-<h2>7.3 Les lignes que les tests n'atteignent pas</h2>
-<p>La fonction qui contient une ligne jamais exécutée est appelée avec des valeurs tirées du code :
-constantes comparées, attributs et clés consultés, variables d'environnement, clés jetables. Cela se fait
-uniquement dans le conteneur. Comme une valeur inventée peut ne jamais se produire, ce qui est découvert
-seulement ainsi est « à vérifier » (<code>GN002</code>) et ne bloque pas.</p>
-<h2>7.4 La base apprise</h2>
-<figure><img src="{{docs}}/base-apprise.svg"><figcaption>Le cycle de vie d'une entrée de cbom-learned.yml</figcaption></figure>
-<h2>7.5 Croiser les deux analyses</h2>
+<h2>8.1 Préparer</h2>
+<p>Les tests sont détectés (<code>pytest</code> ou <code>npm test</code>). Pour Python, une image est construite à
+partir des dépendances, et réutilisée tant qu'elles ne changent pas. Voici le Dockerfile engendré pour l'exemple
+<code>execution</code> :</p>
+{{dockerfile_exemple}}
+<h2>8.2 Isoler</h2>
+<table>
+  <thead><tr><th>Réglage du conteneur</th><th>Effet</th></tr></thead>
+  <tbody>
+  <tr><td><code>--network none</code></td><td>aucune communication possible</td></tr>
+  <tr><td><code>--cap-drop ALL</code>, <code>no-new-privileges</code></td><td>aucun privilège</td></tr>
+  <tr><td>utilisateur 65534</td><td>pas d'exécution en administrateur</td></tr>
+  <tr><td>2 Go de mémoire, 512 processus, durée bornée</td><td>un programme emballé est arrêté</td></tr>
+  <tr><td>aucun dossier monté, copie du projet</td><td>la machine et le projet ne sont pas modifiables</td></tr>
+  </tbody>
+</table>
+<h2>8.3 Observer</h2>
+<table>
+  <thead><tr><th>Observé</th><th>Ce qui est noté</th></tr></thead>
+  <tbody>
+  <tr><td><code>hashlib</code>, <code>hmac</code></td><td>algorithme, itérations, usage déclaré</td></tr>
+  <tr><td><code>ssl</code></td><td>vérification désactivée, ancienne version</td></tr>
+  <tr><td><code>cryptography</code></td><td>génération de clés, chiffrements, modes, nonces</td></tr>
+  <tr><td>PyCryptodome, PyJWT</td><td>algorithme, mode, vérification de signature</td></tr>
+  <tr><td>lignes du projet (Python 3.12+)</td><td>quelles lignes ont tourné</td></tr>
+  <tr><td>Node, Java</td><td><code>crypto</code> ; Flight Recorder et agent (avec une image fournie)</td></tr>
+  </tbody>
+</table>
+<h2>8.4 Le nonce réutilisé</h2>
+<figure class="moyenne"><img src="{{docs}}/rapport/figures/nonce.svg"><figcaption>Détection d'un nonce réutilisé sans rien enregistrer</figcaption></figure>
+<h2>8.5 Les lignes que les tests n'atteignent pas</h2>
+<figure class="moyenne"><img src="{{docs}}/rapport/figures/exploration.svg"><figcaption>Génération de valeurs pour atteindre une branche</figcaption></figure>
+<h2>8.6 La base apprise</h2>
+<figure class="moyenne"><img src="{{docs}}/base-apprise.svg"><figcaption>Cycle de vie d'une entrée de cbom-learned.yml</figcaption></figure>
+<figure><img src="{{docs}}/captures/rapport/terminal-apprentissage.jpg"><figcaption>La lecture ne voit rien, puis l'exécution révèle MD5 dans une bibliothèque inconnue</figcaption></figure>
+<figure><img src="{{docs}}/captures/rapport/terminal-apprentissage-suite.jpg"><figcaption>L'entrée apprise est reprise ensuite, sans rien exécuter</figcaption></figure>
+<h2>8.7 Croiser les deux analyses</h2>
 <table>
   <thead><tr><th>Preuve</th><th>Signification</th></tr></thead>
   <tbody>
@@ -174,46 +265,68 @@ seulement ainsi est « à vérifier » (<code>GN002</code>) et ne bloque pas.</p
   <tr><td>appris d'une exécution passée</td><td>retenu dans la base apprise</td></tr>
   </tbody>
 </table>
-<div class="note">Une observation peut ajouter ou préciser, mais n'efface jamais une alerte bloquante : le journal
-est écrit par le programme observé, qui peut le falsifier.</div>
+<div class="attention">Une observation peut ajouter ou préciser, mais n'efface jamais une alerte bloquante : le
+journal est écrit par le programme observé, qui peut le falsifier.</div>
 
-<h1 id="jugement">8. Le jugement : règles, scores et verdict</h1>
-<h2>8.1 Les règles</h2>
-<p>Les {{nombre_regles}} règles sont lues dans l'ordre et <b>la première qui correspond l'emporte</b>. Les gravités
-critique et élevée bloquent. La liste complète figure en annexe.</p>
-<h2>8.2 Hygiène actuelle</h2>
-<p>Le score part de 100 et ne fait que retirer des points : des centaines de SHA-256 ne compensent pas un MD5.</p>
-<table>
-  <tr><th>Gravité</th><td>critique</td><td>élevée</td><td>moyenne</td><td>à vérifier</td></tr>
-  <tr><th>Pénalité</th><td>25</td><td>15</td><td>7</td><td>2</td></tr>
-</table>
-<p>Une règle répétée compte pour 20 % après la première fois et ne retire jamais plus de deux fois son poids. Le
-score est plafonné à 49 s'il reste une alerte critique, à 79 s'il reste une alerte élevée. Sans aucun actif,
+<h1 id="c9">9. Le jugement</h1>
+<h2>9.1 La forme d'une règle</h2>
+<p>Les {{nombre_regles}} règles sont lues dans l'ordre et <b>la première qui correspond l'emporte</b>. Une règle
+dit à quelles conditions elle s'applique, sa gravité et ce qu'il faut faire :</p>
+{{regle_exemple}}
+<figure class="moyenne"><img src="{{docs}}/rapport/figures/graphe-regles.svg"><figcaption>Répartition des règles par gravité</figcaption></figure>
+<p>Les gravités critique et élevée bloquent. La liste complète figure en annexe.</p>
+<h2>9.2 Les deux scores</h2>
+<p><b>Hygiène actuelle.</b> Elle part de 100 et ne fait que retirer des points : critique 25, élevée 15, moyenne 7,
+à vérifier 2. Une règle répétée compte pour 20 % après la première fois et ne retire jamais plus de deux fois son
+poids. Le score est plafonné à 49 s'il reste une alerte critique, à 79 s'il reste une alerte élevée. Sans actif,
 il est « non évaluable ».</p>
-<h2>8.3 Préparation post-quantique</h2>
-<pre><code>score = 100 × poids des usages résistants ou hybrides / poids de tous les usages à clé publique</code></pre>
-<p>Un échange de clé ou un chiffrement pèse 3, une signature 2, une signature de certificat 1. Le symétrique et
-le hachage sont exclus pour ne pas masquer une dépendance à RSA. Les deux scores sont des indicateurs propres
-à ce projet, sans valeur normative.</p>
-<h2>8.4 Le verdict</h2>
+<p><b>Préparation post-quantique.</b> C'est la part pondérée des usages à clé publique résistants ou hybrides :
+établissement de clé ou chiffrement 3, signature 2, signature de certificat 1.</p>
+<figure><img src="{{docs}}/rapport/figures/scores.svg"><figcaption>Calcul des deux scores sur l'exemple vulnerable</figcaption></figure>
+<p>La priorité de migration d'un usage vulnérable suit l'inégalité de Mosca : « urgente » si la confidentialité
+est en jeu et que X + Y &gt; Z, « haute » ou « normale » sinon.</p>
+<h2>9.3 Le verdict</h2>
 <figure><img src="{{docs}}/verdict.svg"><figcaption>Les trois verdicts et les codes de sortie</figcaption></figure>
-<h2>8.5 Sur une Pull Request</h2>
-<figure><img src="{{docs}}/pull-request.svg"><figcaption>Seul le nouveau bloque</figcaption></figure>
+<h2>9.4 Les exceptions</h2>
+<figure><img src="{{docs}}/captures/rapport/terminal-exception.jpg"><figcaption>Une exception motivée et datée, qui reste visible</figcaption></figure>
+<h2>9.5 La référence : accepter la dette, bloquer la nouveauté</h2>
 <p>Chaque alerte a une empreinte indépendante du numéro de ligne : déplacer du code ne crée pas d'alerte,
 affaiblir une clé en crée une.</p>
+<figure><img src="{{docs}}/captures/rapport/terminal-baseline.jpg"><figcaption>La dette enregistrée ne bloque plus ; la nouvelle clé RSA-1024 bloque</figcaption></figure>
+<h2>9.6 Sur une Pull Request</h2>
+<figure><img src="{{docs}}/pull-request.svg"><figcaption>La comparaison entre la branche de base et la proposition</figcaption></figure>
+<figure><img src="{{docs}}/captures/rapport/terminal-pull-request.jpg"><figcaption>Le contrôle exécuté sur un dépôt où une PR remplace SHA-256 par MD5</figcaption></figure>
+<figure class="moyenne"><img src="{{docs}}/captures/rapport/commentaire-pr.jpg"><figcaption>Le commentaire produit pour cette PR, mis en forme</figcaption></figure>
 
-<h1 id="emploi">9. Mode d'emploi</h1>
-<h2>9.1 Installation</h2>
+<h1 id="c10">10. Les sorties</h1>
+<h2>10.1 Le CBOM</h2>
+<figure><img src="{{docs}}/rapport/figures/cbom.svg"><figcaption>Structure du CBOM produit</figcaption></figure>
+<p>Voici le composant réel décrivant la clé RSA de l'exemple <code>vulnerable</code> :</p>
+{{cbom_exemple}}
+<h2>10.2 SARIF</h2>
+<p>Le fichier SARIF permet à GitHub d'annoter la ligne concernée. Premier résultat de la même analyse :</p>
+{{sarif_exemple}}
+<h2>10.3 JSON détaillé</h2>
+{{json_exemple}}
+<h2>10.4 L'interface web locale</h2>
+<p>La commande <code>cbom-scan --serve DOSSIER</code> ouvre une page sur la machine. Seul le dossier indiqué est
+lisible, rien n'est écrit et rien n'est exécuté.</p>
+<figure class="moyenne"><img src="{{docs}}/captures/rapport/web-accueil.jpg"><figcaption>Choisir un dossier</figcaption></figure>
+<figure class="moyenne"><img src="{{docs}}/captures/interface-alertes.jpg"><figcaption>La liste des alertes avec leurs recommandations</figcaption></figure>
+<figure class="moyenne"><img src="{{docs}}/captures/cbom-json.jpg"><figcaption>Le CBOM consultable et téléchargeable</figcaption></figure>
+
+<h1 id="c11">11. Mode d'emploi</h1>
+<h2>11.1 Installation</h2>
 <p>Il faut Python 3.11 ou plus récent. Docker n'est nécessaire que pour exécuter les tests.</p>
 <pre><code>git clone https://github.com/aziz3r/cbom-scan.git
 cd cbom-scan
 python3.12 -m venv .venv
 .venv/bin/pip install -e '.[dev,demo]'</code></pre>
-<h2>9.2 Premiers pas</h2>
+<h2>11.2 Premiers pas</h2>
 <pre><code>.venv/bin/cbom-scan examples/vulnerable --static-only   # lire sans rien exécuter
 .venv/bin/cbom-scan examples/execution                  # exécuter les tests puis lire
 .venv/bin/cbom-scan --serve examples                    # interface sur http://127.0.0.1:8765</code></pre>
-<h2>9.3 Sur votre projet</h2>
+<h2>11.3 Sur votre projet</h2>
 <table>
   <thead><tr><th>Besoin</th><th>Commande</th></tr></thead>
   <tbody>
@@ -221,33 +334,14 @@ python3.12 -m venv .venv
   <tr><td>Projet inconnu, sans exécution</td><td><code>cbom-scan mon-projet --static-only</code></td></tr>
   <tr><td>Commande de test particulière</td><td><code>cbom-scan mon-projet --execute "python -m unittest"</code></td></tr>
   <tr><td>Rapports</td><td><code>cbom-scan mon-projet --html r.html --sarif r.sarif --markdown r.md</code></td></tr>
-  <tr><td>Accepter la dette actuelle</td><td><code>cbom-scan . --write-baseline base.json</code> puis <code>--baseline base.json</code></td></tr>
+  <tr><td>Accepter la dette actuelle</td><td><code>--write-baseline base.json</code> puis <code>--baseline base.json</code></td></tr>
   <tr><td>Exiger le post-quantique</td><td><code>cbom-scan . --strict-pqc</code></td></tr>
   <tr><td>Inspecter un serveur autorisé</td><td><code>cbom-scan --tls api.exemple.fr:443</code></td></tr>
   </tbody>
 </table>
-<h2>9.4 Toutes les options</h2>
-<table>
-  <thead><tr><th>Option</th><th>Effet</th></tr></thead>
-  <tbody>
-  <tr><td><code>--static-only</code></td><td>ne rien exécuter</td></tr>
-  <tr><td><code>--execute CMD</code></td><td>commande à exécuter</td></tr>
-  <tr><td><code>--sandbox IMAGE</code>, <code>--no-sandbox</code></td><td>image à utiliser, ou exécution sur la machine (code de confiance)</td></tr>
-  <tr><td><code>--execute-timeout S</code></td><td>durée maximale de l'exécution (900 s)</td></tr>
-  <tr><td><code>--no-explore</code>, <code>--explore-seconds S</code></td><td>appels des fonctions non testées (60 s)</td></tr>
-  <tr><td><code>--learned F</code>, <code>--no-learn</code></td><td>base apprise</td></tr>
-  <tr><td><code>--runtime F</code></td><td>observations produites par <code>cbom-trace</code></td></tr>
-  <tr><td><code>--cbom F</code>, <code>--no-cbom</code></td><td>emplacement du CBOM</td></tr>
-  <tr><td><code>--format</code></td><td>sortie standard : table, json ou markdown</td></tr>
-  <tr><td><code>--sarif</code>, <code>--markdown</code>, <code>--json-out</code>, <code>--html</code></td><td>rapports supplémentaires</td></tr>
-  <tr><td><code>--baseline F</code>, <code>--write-baseline F</code></td><td>référence des problèmes déjà connus</td></tr>
-  <tr><td><code>--strict-pqc</code>, <code>--min-score N</code>, <code>--fail-on-incomplete</code></td><td>exigences supplémentaires</td></tr>
-  <tr><td><code>--config F</code>, <code>--no-config</code>, <code>--exclude M</code></td><td>configuration et filtrage</td></tr>
-  <tr><td><code>--hide-ok</code>, <code>--jobs N</code></td><td>affichage et parallélisme</td></tr>
-  <tr><td><code>--serve</code>, <code>--port N</code></td><td>interface web locale</td></tr>
-  </tbody>
-</table>
-<h2>9.5 Fichier de configuration</h2>
+<h2>11.4 L'aide intégrée</h2>
+<figure><img src="{{docs}}/captures/rapport/terminal-aide.jpg"><figcaption>Toutes les options, telles que l'outil les affiche</figcaption></figure>
+<h2>11.5 Fichier de configuration</h2>
 <p>Un fichier <code>.cbomscan.yml</code> à la racine du dossier analysé :</p>
 <pre><code>exclude: ["tests/fixtures/*"]
 strict_pqc: false
@@ -256,40 +350,57 @@ disabled_rules: []
 mosca:
   data_lifetime_years: 10     # X
   migration_years: 5          # Y
-  quantum_horizon_years: 10   # Z : une hypothèse</code></pre>
-<h2>9.6 Exceptions</h2>
-<pre><code># cbom-scan: ignore[CR001] reason="clé de cache" until=2027-06-30
-digest = hashlib.md5(payload).hexdigest()</code></pre>
-<p>La raison est obligatoire. Une exception expirée ne s'applique plus, et les exceptions actives restent
-visibles dans les rapports.</p>
-<h2>9.7 Contrôle des Pull Requests</h2>
+  quantum_horizon_years: 10   # Z : une hypothèse
+  paths:
+    - path: "medical/*"
+      data_lifetime_years: 30</code></pre>
+<h2>11.6 Contrôle des Pull Requests</h2>
 <pre><code># .github/workflows/cbom-gate.yml
 on: pull_request
+permissions:
+  contents: read
+  pull-requests: write
 jobs:
   cbom:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
         with: { fetch-depth: 0 }
-      - uses: aziz3r/cbom-scan@&lt;SHA du commit&gt;</code></pre>
-<p>Rendez ensuite ce job obligatoire dans la protection de la branche principale.</p>
-<h2>9.8 Lire un résultat</h2>
-<figure><img src="{{docs}}/captures/interface-scores.jpg"><figcaption>Les deux scores, le verdict et les alertes dans l'interface locale</figcaption></figure>
-<figure><img src="{{docs}}/captures/commentaire-pr.jpg"><figcaption>Le commentaire publié sur une Pull Request</figcaption></figure>
-<h2>9.9 En cas de difficulté</h2>
+      - uses: aziz3r/cbom-scan@&lt;SHA du commit&gt;
+        with:
+          execute: "true"
+          strict-pqc: "false"</code></pre>
+<p>Rendez ensuite ce job obligatoire dans la protection de la branche principale. Pour une PR venant d'un fork, le
+jeton est en lecture seule : le commentaire échoue sans bloquer l'analyse.</p>
+<h2>11.7 Dans un conteneur</h2>
+<pre><code>docker build -t cbom-scan .
+docker run --rm --network none -v "$PWD/mon-projet:/src:ro" cbom-scan /src --no-cbom</code></pre>
+<h2>11.8 En cas de difficulté</h2>
 <table>
   <thead><tr><th>Symptôme</th><th>Cause et solution</th></tr></thead>
   <tbody>
   <tr><td>« aucun test détecté »</td><td>indiquer la commande avec <code>--execute</code>, ou accepter le verdict avec réserves</td></tr>
   <tr><td>« Docker introuvable »</td><td>installer Docker, ou utiliser <code>--static-only</code></td></tr>
   <tr><td>La préparation de l'image échoue</td><td>fournir sa propre image avec <code>--sandbox</code> (elle doit contenir <code>python3</code>)</td></tr>
-  <tr><td>Beaucoup d'alertes au premier passage</td><td>enregistrer une baseline, puis corriger progressivement</td></tr>
-  <tr><td>Toujours « avec réserves »</td><td>lire la section « Couverture et limites » : elle dit ce qui n'a pas été vu</td></tr>
+  <tr><td>Beaucoup d'alertes au premier passage</td><td>enregistrer une référence, puis corriger progressivement</td></tr>
+  <tr><td>Toujours « avec réserves »</td><td>lire « Couverture et limites » : ce qui n'a pas été vu y est écrit</td></tr>
+  <tr><td>Une alerte est justifiée par le contexte</td><td>exception en ligne, avec une raison</td></tr>
   </tbody>
 </table>
 
-<h1 id="exemple">10. Un exemple commenté</h1>
-<p>Le dossier <code>examples/execution</code> contient quatre problèmes, que la lecture seule ne voit pas tous :</p>
+<h1 id="c12">12. Scénarios commentés</h1>
+<h2>12.1 Premier audit d'un projet ancien</h2>
+<p>L'exemple <code>vulnerable</code> hache des mots de passe avec MD5, utilise RSA-1024 et ECDSA. Hygiène 49,
+préparation post-quantique 0, verdict bloqué.</p>
+<figure><img src="{{docs}}/captures/terminal-lecture.jpg"><figcaption>Audit du projet vulnérable</figcaption></figure>
+<h2>12.2 Un projet à jour, mais pas prêt pour le quantique</h2>
+<p>L'exemple <code>transition</code> emploie Argon2id, RSA-3072 et ECDSA : aucune faiblesse actuelle, mais rien
+ne résisterait à un ordinateur quantique. C'est la raison des deux scores.</p>
+<figure><img src="{{docs}}/captures/rapport/terminal-transition.jpg"><figcaption>Hygiène 100, préparation post-quantique 0</figcaption></figure>
+<figure class="moyenne"><img src="{{docs}}/captures/rapport/web-strict.jpg"><figcaption>Le même projet en mode strict : les usages vulnérables au quantique bloquent</figcaption></figure>
+<h2>12.3 La cible</h2>
+<figure><img src="{{docs}}/captures/rapport/terminal-pqc.jpg"><figcaption>L'exemple pqc : schéma hybride et signatures post-quantiques</figcaption></figure>
+<h2>12.4 Ce que seule l'exécution révèle</h2>
 <pre><code>ALGORITHME = os.environ.get("EMPREINTE", "md5")
 
 def empreinte(donnees):
@@ -304,7 +415,7 @@ def chiffrer(messages):
     coffre = AESGCM(b"0123456789abcdef0123456789abcdef")  # clé écrite en dur
     nonce = b"nonce-fixe-!"
     return [coffre.encrypt(nonce, message, None) for message in messages]</code></pre>
-<figure><img src="{{docs}}/captures/terminal-execution.jpg"><figcaption>Le résultat réel</figcaption></figure>
+<figure><img src="{{docs}}/captures/terminal-execution.jpg"><figcaption>L'analyse avec exécution de l'exemple execution</figcaption></figure>
 <table>
   <thead><tr><th>Problème</th><th>Comment il est trouvé</th></tr></thead>
   <tbody>
@@ -315,65 +426,50 @@ def chiffrer(messages):
   </tbody>
 </table>
 
-<h1 id="securite">11. Sécurité de l'outil</h1>
+<h1 id="c13">13. Sécurité de l'outil</h1>
 <table>
   <thead><tr><th>Risque</th><th>Protection</th></tr></thead>
   <tbody>
   <tr><td>Le code analysé est hostile</td><td>exécution en conteneur sans réseau ni privilège ; <code>--static-only</code> n'exécute rien</td></tr>
   <tr><td>Un dépôt fait exécuter une commande par Git</td><td><code>fsmonitor</code> et hooks neutralisés</td></tr>
   <tr><td>Un lien symbolique fait sortir du dossier</td><td>jamais suivi, et signalé</td></tr>
+  <tr><td>Un fichier est fabriqué pour ralentir l'analyse</td><td>limites de profondeur et de taille, tests de performance</td></tr>
   <tr><td>Une clé privée apparaît dans un rapport</td><td>seuls le type, la taille et l'emplacement sont conservés</td></tr>
   <tr><td>Un nom de fichier injecte du contenu dans un rapport</td><td>tout texte venant du projet est échappé</td></tr>
-  <tr><td>Un site web interroge l'interface locale</td><td>écoute sur 127.0.0.1, contrôle de l'hôte, jeton, dossier confiné ; aucune exécution</td></tr>
+  <tr><td>Un site web interroge l'interface locale</td><td>écoute sur 127.0.0.1, contrôle de l'hôte, jeton, dossier confiné</td></tr>
   <tr><td>Une PR désactive le contrôle</td><td>référence, configuration et base apprise lues sur la branche de base</td></tr>
+  <tr><td>Une observation falsifiée fait passer un projet</td><td>aucune alerte bloquante n'est effacée par l'exécution</td></tr>
   </tbody>
 </table>
-<div class="note">La préparation de l'image a accès au réseau et lance le code d'installation des dépendances. Un
-conteneur partage le noyau de son hôte. Pour un code inconnu, utiliser <code>--static-only</code>.</div>
+<div class="attention">La préparation de l'image a accès au réseau et lance le code d'installation des
+dépendances. Un conteneur partage le noyau de son hôte. Pour un code inconnu, utiliser
+<code>--static-only</code>.</div>
 
-<h1 id="technique">12. Conception technique</h1>
+<h1 id="c14">14. Conception technique</h1>
+<h2>14.1 Le modèle de données</h2>
+<figure><img src="{{docs}}/rapport/figures/modele.svg"><figcaption>Faits, jugements et zones aveugles</figcaption></figure>
+<h2>14.2 Les décisions et leurs raisons</h2>
 <table>
-  <thead><tr><th>Module</th><th>Rôle</th></tr></thead>
+  <thead><tr><th>Décision</th><th>Raison</th></tr></thead>
   <tbody>
-  <tr><td><code>discovery.py</code></td><td>choisir les fichiers à lire</td></tr>
-  <tr><td><code>analyzers/</code></td><td>produire des faits, par langage ou par format</td></tr>
-  <tr><td><code>project.py</code></td><td>suivre les valeurs d'un fichier à l'autre</td></tr>
-  <tr><td><code>runtime/prepare.py</code>, <code>execute.py</code></td><td>détecter les tests, préparer l'image, exécuter</td></tr>
-  <tr><td><code>runtime/hooks/</code></td><td>mouchards Python, Node et Java ; générateur de valeurs</td></tr>
-  <tr><td><code>runtime/merge.py</code></td><td>croiser lecture et observation</td></tr>
-  <tr><td><code>learned.py</code></td><td>base apprise</td></tr>
-  <tr><td><code>policy.py</code>, <code>scoring.py</code>, <code>baseline.py</code></td><td>juger, noter, comparer</td></tr>
-  <tr><td><code>reporters/</code>, <code>server.py</code>, <code>cli.py</code></td><td>sorties, interface, ligne de commande</td></tr>
+  <tr><td>Les analyseurs ne jugent pas</td><td>une seule source pour les gravités, modifiable sans code</td></tr>
+  <tr><td>Un paramètre inconnu n'est jamais conforme</td><td>le doute ne doit pas rassurer</td></tr>
+  <tr><td>Une analyse impossible échoue (code 2)</td><td>ne jamais valider ce qui n'a pas été lu</td></tr>
+  <tr><td>Trois verdicts plutôt que deux</td><td>distinguer « rien trouvé » de « tout vu »</td></tr>
+  <tr><td>Deux scores séparés</td><td>des centaines de SHA-256 ne doivent pas masquer RSA</td></tr>
+  <tr><td>Recherche de noms jamais bloquante</td><td>elle se trompe trop pour arrêter une équipe</td></tr>
+  <tr><td>Aucun dossier monté dans le conteneur</td><td>rien de la machine n'est atteignable</td></tr>
   </tbody>
 </table>
-<h2>Le modèle de données</h2>
-<p>Un <b>Asset</b> est un fait : algorithme, chemin, ligne, taille de clé, mode, courbe, usage, confiance, preuve.
-Un <b>Finding</b> est un Asset jugé : règle, gravité, axe classique, axe quantique, recommandation, caractère
-bloquant, priorité et empreinte. Un <b>BlindSpot</b> est un endroit où l'outil sait qu'il n'a pas pu voir.</p>
-<h2>Choix techniques</h2>
-<ul>
-  <li><b>Tree-sitter</b> : une même méthode pour plusieurs langages, tolérante aux erreurs de syntaxe.</li>
-  <li><b>Règles en YAML</b> : lisibles et modifiables sans programmer.</li>
-  <li><b>Docker</b> pour l'isolation, sans monter de dossier de la machine.</li>
-  <li><b>CycloneDX</b> : un standard que d'autres outils savent lire ; le fichier est validé avant écriture.</li>
-</ul>
+<h2>14.3 Les modules</h2>
+{{modules}}
 
-<h1 id="qualite">13. Tests et mesures</h1>
-<h2>13.1 Les tests automatiques</h2>
-<p>810 tests, 93 % du code couvert (lignes et branches), analyse de style et de types sans erreur. La CI les
-rejoue sur Python 3.11, 3.12 et 3.13, avec Java et Node, et construit l'image Docker.</p>
-<table>
-  <thead><tr><th>Famille</th><th>Ce qu'elle vérifie</th></tr></thead>
-  <tbody>
-  <tr><td>Verdicts figés</td><td>chaque API reconnue donne exactement le jugement attendu</td></tr>
-  <tr><td>Réécritures équivalentes</td><td>le style d'écriture ne change pas le résultat</td></tr>
-  <tr><td>Entrées aléatoires et fichiers pièges</td><td>ni plantage ni blocage</td></tr>
-  <tr><td>Sécurité</td><td>pas d'exécution surprise, pas de fuite</td></tr>
-  <tr><td>Exécution</td><td>de vrais programmes observés, y compris en conteneur</td></tr>
-  <tr><td>Bout en bout</td><td>commande, rapports, contrôle de PR, interface</td></tr>
-  </tbody>
-</table>
-<h2>13.2 Les mesures sur du code réel</h2>
+<h1 id="c15">15. Tests et mesures</h1>
+<h2>15.1 L'intégration continue</h2>
+<figure class="moyenne"><img src="{{docs}}/rapport/figures/integration.svg"><figcaption>Les trois travaux rejoués à chaque modification</figcaption></figure>
+<h2>15.2 Les {{total_tests}} tests</h2>
+{{tests}}
+<h2>15.3 Les mesures sur du code réel</h2>
 <table>
   <thead><tr><th>Mesure</th><th>Méthode</th><th>Résultat</th></tr></thead>
   <tbody>
@@ -386,17 +482,27 @@ rejoue sur Python 3.11, 3.12 et 3.13, avec Java et Node, et construit l'image Do
   <tr><td>Lignes non testées</td><td>PyJWT, un seul fichier de tests lancé</td><td>4 sur 7 puis 2 sur 4 atteintes</td></tr>
   </tbody>
 </table>
-<h3>Durées de lecture</h3>
-<table>
-  <tr><th>Projet</th><td>PyJWT</td><td>Flask</td><td>Paramiko</td><td>cryptography</td><td>PyCryptodome</td><td>Django</td></tr>
-  <tr><th>Durée</th><td>0,4 s</td><td>0,6 s</td><td>1,0 s</td><td>4,3 s</td><td>4,7 s</td><td>12 à 24 s</td></tr>
-</table>
-<div class="note"><b>Comment lire ces chiffres.</b> Le détecteur par motifs ne mesure que les motifs qu'il
+<figure><img src="{{docs}}/rapport/figures/graphe-rappel.svg"><figcaption>Le rappel dépend fortement de la référence choisie</figcaption></figure>
+<figure><img src="{{docs}}/rapport/figures/graphe-cbomkit.svg"><figcaption>Les oublis révélés par la comparaison, puis comblés</figcaption></figure>
+<figure><img src="{{docs}}/rapport/figures/graphe-durees.svg"><figcaption>Durée de lecture sur six projets publics (Mac ARM chargé)</figcaption></figure>
+<div class="attention"><b>Comment lire ces chiffres.</b> Le détecteur par motifs ne mesure que les motifs qu'il
 connaît : la comparaison avec CBOMkit a montré des oublis qu'il ne voyait pas. Les corrections ont été écrites
-après lecture de ces écarts, les dépôts sont surtout des bibliothèques, et aucune relecture n'a été faite par
-une personne indépendante du développement. Ces résultats ne se transposent pas à un projet quelconque.</div>
+après lecture de ces écarts, les dépôts sont surtout des bibliothèques, et aucune relecture n'a été faite par une
+personne indépendante du développement. Ces résultats ne se transposent pas à un projet quelconque.</div>
 
-<h1 id="lecons">14. Difficultés rencontrées</h1>
+<h1 id="c16">16. Déroulement et difficultés</h1>
+<h2>16.1 Les versions successives</h2>
+<table>
+  <thead><tr><th>Version</th><th>Apport principal</th></tr></thead>
+  <tbody>
+  <tr><td>1.0</td><td>analyse Python, certificats, TLS, CBOM, deux scores, contrôle de PR</td></tr>
+  <tr><td>1.1</td><td>fiabilité : faux positifs et oublis corrigés, performance sur fichiers fabriqués</td></tr>
+  <tr><td>1.2</td><td>JavaScript, TypeScript, Java ; liste de ce qui n'a pas été vu</td></tr>
+  <tr><td>1.3</td><td>suivi entre fichiers, analyse dynamique, inventaire des dépendances</td></tr>
+  <tr><td>1.4</td><td>exécution par défaut, lignes non testées, base apprise, shell, SQL, nonce, services de clés</td></tr>
+  </tbody>
+</table>
+<h2>16.2 Les difficultés et ce qu'elles ont appris</h2>
 <table>
   <thead><tr><th>Problème</th><th>Enseignement</th></tr></thead>
   <tbody>
@@ -409,8 +515,8 @@ une personne indépendante du développement. Ces résultats ne se transposent p
   </tbody>
 </table>
 
-<h1 id="limites">15. Limites et perspectives</h1>
-<h2>Limites qui tiennent à la nature du problème</h2>
+<h1 id="c17">17. Limites et perspectives</h1>
+<h2>17.1 Limites qui tiennent à la nature du problème</h2>
 <ul>
   <li>Aucune analyse ne peut prouver qu'un projet entier est sûr.</li>
   <li>L'exécution ne voit que les chemins parcourus.</li>
@@ -418,39 +524,69 @@ une personne indépendante du développement. Ces résultats ne se transposent p
   <li>L'intention n'est pas écrite dans le code.</li>
   <li>Un programme hostile peut tromper les mouchards.</li>
 </ul>
-<h2>Limites de la version actuelle</h2>
+<h2>17.2 Limites de la version actuelle</h2>
 <ul>
   <li>Exécution automatique, suivi des lignes, base apprise, clés en dur et nonce : Python seulement.</li>
   <li>SQL, services de clés et nonce réutilisé essayés surtout sur des exemples.</li>
   <li>Les oublis des analyseurs récents ne sont pas mesurés.</li>
+  <li>La gestion des clés et les canaux auxiliaires ne sont pas analysés.</li>
 </ul>
-<h2>Perspectives</h2>
-<ul>
-  <li>Essayer l'outil sur des applications réelles et le faire évaluer par un tiers.</li>
-  <li>Préparation automatique et suivi des lignes pour Node et Java.</li>
-  <li>Observation au niveau d'OpenSSL, indépendante du langage.</li>
-  <li>Isolation renforcée (gVisor) et mise en cache des analyses.</li>
-</ul>
+<h2>17.3 Perspectives</h2>
+<table>
+  <thead><tr><th>Piste</th><th>Apport attendu</th></tr></thead>
+  <tbody>
+  <tr><td>Essai sur des applications réelles, évaluation par un tiers</td><td>connaître la qualité hors des bibliothèques</td></tr>
+  <tr><td>Préparation automatique et suivi des lignes pour Node et Java</td><td>étendre la preuve par l'exécution</td></tr>
+  <tr><td>Observation au niveau d'OpenSSL (eBPF)</td><td>indépendance vis-à-vis du langage</td></tr>
+  <tr><td>Isolation renforcée (gVisor)</td><td>réduire le risque d'exécution</td></tr>
+  <tr><td>Mise en cache des analyses</td><td>raccourcir la CI des grands projets</td></tr>
+  </tbody>
+</table>
 
-<h1 id="annexes">16. Annexes</h1>
+<h1 id="c18">18. Conclusion</h1>
+<p>cbom-scan couvre la chaîne complète demandée : inventorier la cryptographie d'un projet, la juger sur deux
+axes, produire un CBOM standard et empêcher l'apparition de nouveaux problèmes. Son parti pris est de combiner la
+lecture et l'exécution, et d'indiquer pour chaque résultat ce qui le fonde.</p>
+<p>Les mesures montrent à la fois son intérêt et ses bornes. Elles rappellent surtout qu'un taux de réussite ne
+vaut que par la question posée : c'est la comparaison avec un autre outil qui a révélé les oublis que les mesures
+internes ne voyaient pas. La suite la plus utile est de confronter l'outil à des projets qu'il n'a jamais
+observés.</p>
+
+<h1 id="c19">19. Annexes</h1>
 <h2>A. Les {{nombre_regles}} règles</h2>
 {{regles}}
-<h2>B. Catalogue des algorithmes</h2>
+<h2>B. Les {{nombre_algorithmes}} algorithmes du catalogue</h2>
 {{algorithmes}}
-<h2>C. Glossaire</h2>
+<h2>C. Codes de sortie</h2>
+<table>
+  <tr><th>0</th><td>validé, ou validé avec réserves</td></tr>
+  <tr><th>1</th><td>bloqué par la politique</td></tr>
+  <tr><th>2</th><td>analyse impossible</td></tr>
+</table>
+<h2>D. Glossaire</h2>
 <table>
   <tr><th>CI</th><td>intégration continue : contrôles automatiques à chaque modification</td></tr>
   <tr><th>CBOM</th><td>Cryptographic Bill of Materials, inventaire cryptographique</td></tr>
   <tr><th>CWE</th><td>catalogue des types de faiblesses logicielles</td></tr>
+  <tr><th>KMS</th><td>service de gestion de clés</td></tr>
   <tr><th>NIST</th><td>institut américain de normalisation</td></tr>
   <tr><th>PQC</th><td>cryptographie post-quantique</td></tr>
   <tr><th>RFC</th><td>documents qui définissent les protocoles d'Internet</td></tr>
   <tr><th>SAST</th><td>analyse statique de sécurité</td></tr>
 </table>
-<h2>D. Refaire les mesures et les documents</h2>
+<h2>E. Références</h2>
+<ul>
+  <li>NIST, FIPS 203, 204 et 205 (août 2024) : normes post-quantiques.</li>
+  <li>NIST, SP 800-131A (transition des algorithmes et des tailles de clés), SP 800-38A et 800-38D (modes).</li>
+  <li>IETF, RFC 6151 (MD5), RFC 7465 (RC4), RFC 8996 (TLS 1.0 et 1.1), RFC 8725 (JWT).</li>
+  <li>OWASP, Password Storage Cheat Sheet.</li>
+  <li>OWASP CycloneDX, spécification 1.6 ; OASIS, SARIF 2.1.0.</li>
+  <li>ANSSI, avis sur la migration vers la cryptographie post-quantique.</li>
+</ul>
+<h2>F. Refaire les mesures et les documents</h2>
 <pre><code>python benchmarks/evaluate_corpus.py
 python benchmarks/oracle_recall.py --repos &lt;dossier&gt;
 python benchmarks/compare_cbomkit.py --ours a.json --theirs b.json --root projet --skip-tests
-python docs/schemas/generer.py
-python scripts/rapport/generer.py
-python scripts/media/terminal.py scenes.json &amp;&amp; node scripts/media/record.mjs scenes.json</code></pre>
+python docs/schemas/generer.py &amp;&amp; python docs/schemas/rapport.py
+python scripts/rapport/scenarios.py s.json &amp;&amp; node scripts/rapport/captures.mjs s.json
+python scripts/rapport/generer.py</code></pre>
