@@ -154,3 +154,49 @@ deux bibliothèques : il ne dit rien de la précision sur une application.
 Note : `CryptoJS.SHA3` implémente Keccak d'origine, qui diffère du SHA-3 normalisé
 (FIPS 202). L'outil le nomme `SHA3`.
 
+
+## 7. Version 1.3.0 : suivi entre fichiers, découverte des fichiers, dynamique
+
+| Mesure | 1.2.0 | 1.3.0 |
+|---|--:|--:|
+| Rappel JavaScript et Java, 4 dépôts (461 références) | 70,7 % | **99,8 %** |
+| Rappel Python, 8 dépôts (3 127 références) | 98,5 % | 98,5 % |
+
+Le gain JavaScript vient de la résolution de `require('../')` vers le nom du paquet.
+Les réserves de la section 6 demeurent : bibliothèques, et dépôts observés pendant le
+développement. **Ces chiffres sont un plancher sur ces dépôts, pas une promesse sur le
+vôtre.**
+
+### Précision sur la 1.3.0
+
+90 alertes tirées au hasard (graine 77), 45 sur les 8 dépôts Python (parmi 4 713) et
+45 sur les 4 dépôts JavaScript et Java (parmi 684), certificats exclus.
+
+| Échantillon | Fait annoncé exact | Gravité contestable |
+|---|--:|--:|
+| Python | 45/45 | 0 |
+| JavaScript et Java | 45/45 | 3 (SHA-1 d'identifiants Git, imposé par ce format) |
+
+**Réserves :** relecture faite par l'auteur de l'outil ; échantillon dominé par les
+tests de bibliothèques cryptographiques, où les algorithmes sont écrits en clair. La
+précision sur une application ordinaire reste à mesurer par quelqu'un d'autre.
+
+Régressions trouvées sur les dépôts réels, avant publication, et corrigées :
+
+- 4 501 alertes sur les fichiers de vecteurs de PyCryptodome (une par clé privée) :
+  au plus 5 par fichier, avec le total ;
+- analyse de PyCryptodome passée de 3 à 57 secondes et de Django de 15 à 40 secondes
+  par le suivi des appelants et des réexports, déclenché trop largement.
+
+### Analyse dynamique
+
+- Sur de petits programmes (`tests/test_runtime.py`) : algorithme venant d'une variable
+  d'environnement, `getattr` construit, modules ES, Java avec mode et taille de clé.
+- **Sur la suite de tests réelle de PyJWT**, dans un conteneur sans réseau : résultat des
+  tests identique avec et sans traceur (473 réussis, 4 ignorés) ; 62 événements,
+  19 actifs confirmés, 21 usages apportés par l'exécution, 2 inconnues levées,
+  165 actifs statiques non confirmés.
+- Sur la suite de `cbom-scan` : 630 tests réussis sous traçage.
+- Node et Java **n'ont pas été essayés sur la suite d'un projet réel**.
+- Java : le mode et la taille de clé exigent Java 24 ou plus (agent) ; entre 21 et 23,
+  seul l'algorithme est connu (Flight Recorder).

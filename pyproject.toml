@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "cbom-scan"
-version = "1.2.0"
+version = "1.3.0"
 description = "Inventaire cryptographique (CBOM CycloneDX 1.6) de projets Python, JavaScript, TypeScript et Java, préparation post-quantique et contrôle de Pull Request"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -21,6 +21,7 @@ dependencies = [
   "typer>=0.20",
   "rich>=14",
   "PyYAML>=6",
+  "defusedxml>=0.7",
 ]
 
 [project.optional-dependencies]
@@ -29,6 +30,7 @@ demo = ["argon2-cffi>=23"]
 
 [project.scripts]
 cbom-scan = "cbomscan.cli:main"
+cbom-trace = "cbomscan.runtime.trace:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/cbomscan"]
@@ -65,14 +67,15 @@ ignore = [
 "scripts/*" = ["S"]
 "examples/vulnerable/*" = ["S"]  # volontairement vulnérable
 "src/cbomscan/analyzers/tls.py" = ["S110"]
+"src/cbomscan/runtime/hooks/*" = ["S110", "SIM105"]  # un crochet ne doit jamais lever
 
 [tool.mypy]
 python_version = "3.11"
 strict = true
 warn_unreachable = true
 files = ["src/cbomscan"]
-exclude = []
+exclude = ["runtime/hooks/"]
 
 [[tool.mypy.overrides]]
-module = ["tree_sitter_python", "tree_sitter_javascript", "tree_sitter_typescript", "tree_sitter_java", "tree_sitter", "cyclonedx.*"]
+module = ["defusedxml", "defusedxml.*", "tree_sitter_python", "tree_sitter_javascript", "tree_sitter_typescript", "tree_sitter_java", "tree_sitter", "cyclonedx.*", "packageurl"]
 ignore_missing_imports = true

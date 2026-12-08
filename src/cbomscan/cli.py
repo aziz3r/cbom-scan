@@ -17,6 +17,7 @@ from . import baseline as baseline_module
 from .config import CONFIG_NAME, Config, ConfigError, load_config
 from .reporters import cbom, html, markdown, sarif, terminal
 from .reporters.common import result_dict
+from .runtime import merge as runtime_merge
 from .scanner import ScanError, scan
 
 EXIT_OK, EXIT_BLOCKED, EXIT_ERROR = 0, 1, 2
@@ -88,6 +89,10 @@ def run(
     min_score: Annotated[int | None, typer.Option(
         "--min-score", min=0, max=100, help="Score d'hygiène minimal.")] = None,
     exclude: Annotated[list[str] | None, typer.Option("--exclude", help="Motif à exclure. Répétable.")] = None,
+    runtime_path: Annotated[Path | None, typer.Option(
+        "--runtime", help="Observations de « cbom-trace » à croiser avec l'analyse statique.")] = None,
+    jobs: Annotated[int | None, typer.Option(
+        "--jobs", min=1, max=64, help="Processus d'analyse (automatique par défaut ; 1 : séquentiel).")] = None,
     fail_on_incomplete: Annotated[bool, typer.Option(
         "--fail-on-incomplete", help="Bloquer aussi quand une partie du projet n'a pas pu être analysée.")] = False,
     quiet_ok: Annotated[bool, typer.Option("--hide-ok", help="Masquer les actifs conformes au terminal.")] = False,
@@ -128,12 +133,17 @@ def run(
             config = load_config(config_path)
         config.exclude += exclude or []
         known = baseline_module.load(baseline_path) if baseline_path else None
+        observed = None
+        if runtime_path:
+            observed = [a for a in map(runtime_merge.to_asset, runtime_merge.load(runtime_path)) if a is not None]
         result = scan(target, config=config, tls_targets=tls, baseline=known,
-                      strict_pqc=strict_pqc, min_score=min_score, fail_on_incomplete=fail_on_incomplete)
+                      strict_pqc=strict_pqc, min_score=min_score, fail_on_incomplete=fail_on_incomplete,
+                      runtime=observed, jobs=jobs)
         cbom_text = None
         if not no_cbom or html_path:
             cbom_text = cbom.render(result)
-    except (ConfigError, baseline_module.BaselineError, ScanError, cbom.CbomValidationError) as error:
+    except (ConfigError, baseline_module.BaselineError, ScanError, cbom.CbomValidationError,
+            runtime_merge.RuntimeError_) as error:
         _fail(str(error))
 
     if not no_cbom and cbom_text is not None:

@@ -27,9 +27,10 @@ from typing import Any
 from urllib.parse import SplitResult, parse_qs, urlsplit
 
 from .config import CONFIG_NAME, Config, ConfigError, load_config
+from .discovery import iter_files
 from .models import Coverage
 from .reporters import cbom, html, sarif
-from .scanner import SKIPPED_DIRS, ScanError, iter_files, scan
+from .scanner import SKIPPED_DIRS, ScanError, scan
 
 HOST = "127.0.0.1"
 MAX_BODY = 10_000

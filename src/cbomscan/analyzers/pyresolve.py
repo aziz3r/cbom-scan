@@ -13,7 +13,10 @@ from typing import Any
 
 from tree_sitter import Node
 
+from ..project import Project, python_package_of
+
 UNKNOWN = object()  # valeur qu'on ne sait pas évaluer
+MISSING = object()  # argument absent d'un appel
 
 MAX_DEPTH = 8
 # CPython refuse plus de 200 niveaux de parenthèses : au-delà, ce n'est pas du code
@@ -30,6 +33,9 @@ INSTANCE_CLASSES = {
     "requests.Session": "requests", "requests.session": "requests", "requests.sessions.Session": "requests",
     "httpx.Client": "httpx", "httpx.AsyncClient": "httpx",
 }
+# Noms de bibliothèques : un fichier du projet du même nom ne doit jamais les masquer.
+LIBRARY_ROOTS = {"hashlib", "hmac", "ssl", "jwt", "jose", "cryptography", "Crypto", "OpenSSL", "requests", "httpx",
+                 "bcrypt", "argon2", "random", "secrets", "os", "importlib"}
 _FOLLOWED_VALUES = {"identifier", "attribute", "call", "subscript"}
 
 
@@ -85,7 +91,10 @@ def canonical(fqn: str) -> str:
 
 
 class Resolver:
-    def __init__(self, root: Node):
+    def __init__(self, root: Node, path: str = "", project: Project | None = None):
+        self.path = path
+        self.project = project
+        self._parameters: dict[tuple[int, str], tuple[int, Node | None]] = {}  # (portée, nom) -> position, défaut
         self.module = Scope(None, "module")
         self._scopes: dict[int, Scope] = {root.id: self.module}
         # Portée de chaque nœud, calculée une fois. Remonter les parents un à un
@@ -106,7 +115,8 @@ class Resolver:
                 raise TreeTooDeep(f"imbrication supérieure à {MAX_TREE_DEPTH} niveaux")
             inner = current
             self._scope_of_node[node.id] = current
-            for child in node.named_children:
+            children = node.named_children  # chaque accès reconstruit la liste : une seule fois
+            for child in children:
                 self._parents[child.id] = node
             if node.type in _SCOPE_NODES:
                 name = text(node.child_by_field_name("name"))
@@ -118,7 +128,7 @@ class Resolver:
                 self._record_fixture(node, name)
             else:
                 self._bind_statement(node, current)
-            stack.extend((c, inner, depth + 1) for c in reversed(node.named_children))
+            stack.extend((c, inner, depth + 1) for c in reversed(children))
 
     def _record_fixture(self, node: Node, name: str) -> None:
         """`@pytest.fixture def jwt() -> PyJWT` : le paramètre `jwt` des tests est un PyJWT."""
@@ -132,6 +142,7 @@ class Resolver:
     def _bind_parameters(self, params: Node | None, scope: Scope) -> None:
         if params is None:
             return
+        position = 0
         for param in params.named_children:
             target: Node | None = param
             if param.type in {"default_parameter", "typed_default_parameter"}:
@@ -140,6 +151,9 @@ class Resolver:
                 target = param.named_children[0] if param.named_children else None
             if target is not None and target.type == "identifier":
                 scope.bind(text(target), Binding("param", text(target), param.child_by_field_name("type")))
+                if text(target) not in {"self", "cls"}:
+                    self._parameters[(id(scope), text(target))] = (position, param.child_by_field_name("value"))
+                    position += 1
 
     def _bind_statement(self, node: Node, scope: Scope) -> None:
         kind = node.type
@@ -159,7 +173,7 @@ class Resolver:
         elif kind == "import_from_statement":
             module_node = node.child_by_field_name("module_name")
             if module_node is None or module_node.type == "relative_import":
-                base = None  # import relatif : module du projet, pas une bibliothèque
+                base = self._relative_base(module_node)  # module du projet, jamais une bibliothèque
             else:
                 base = text(module_node)
                 self.imported_modules.add(canonical(base))
@@ -222,6 +236,12 @@ class Resolver:
         found = self._parents.get(node.id)
         return found if found is not None else node.parent
 
+    def imports_anything_from(self, *roots: str) -> bool:
+        """Un nom importé désigne-t-il l'une de ces bibliothèques (directement ou par réexport) ?"""
+        scopes = [self.module, *self._scopes.values()]
+        return any(binding.kind == "import" and self.through_project(binding.fqn).split(".")[0] in roots
+                   for scope in scopes for bindings in scope.bindings.values() for binding in bindings)
+
     def scope_of(self, node: Node) -> Scope:
         cached = self._scope_of_node.get(node.id)
         if cached is not None:
@@ -274,7 +294,7 @@ class Resolver:
             if owner is not None and owner.type == "identifier" and text(owner) == "self":
                 return self._self_attribute_fqn(node, attribute, depth)
             base = self.fqn(owner, depth + 1)
-            return None if base is None else canonical(f"{base}.{attribute}")
+            return None if base is None else self.through_project(canonical(f"{base}.{attribute}"))
         if node.type == "call":
             return self._call_fqn(node, depth)
         if node.type == "subscript":
@@ -286,7 +306,7 @@ class Resolver:
         if binding is None:
             return None
         if binding.kind == "import":
-            return binding.fqn
+            return self.through_project(binding.fqn)
         if binding.kind == "value" and binding.node is not None and binding.node.type in _FOLLOWED_VALUES:
             return self.fqn(binding.node, depth + 1)
         if binding.kind == "param":  # type annoté, ou fixture pytest du même nom
@@ -398,6 +418,82 @@ class Resolver:
             return UNKNOWN
         if kind == "identifier":
             binding = self.lookup(text(node), self.scope_of(node))
-            if binding is not None and binding.kind == "value":
+            if binding is None:
+                return UNKNOWN
+            if binding.kind == "value":
                 return self.value(binding.node, depth + 1)
+            if binding.kind == "import":
+                return self.project_constant(binding.fqn)
+        if kind == "attribute":
+            fqn = self.fqn(node)
+            return self.project_constant(fqn) if fqn else UNKNOWN
         return UNKNOWN
+
+    # ── à travers les fichiers ────────────────────────────────────────────
+    def _relative_base(self, module_node: Node | None) -> str | None:
+        """`from ..a import b` -> « @paquet.a », seulement si le projet est connu."""
+        if module_node is None or self.project is None:
+            return None
+        written = text(module_node)
+        level = len(written) - len(written.lstrip("."))
+        package = python_package_of(self.path, level)
+        if package is None:
+            return None
+        rest = written[level:]
+        return "@" + ".".join(part for part in (package, rest) if part)
+
+    def _project_member(self, fqn: str) -> tuple[str, str] | None:
+        if self.project is None or (not fqn.startswith("@") and fqn.split(".")[0] in LIBRARY_ROOTS):
+            return None
+        return self.project.split_python(fqn.lstrip("@"))
+
+    def through_project(self, fqn: str) -> str:
+        """Suit les réexports : `from outils import md5` où outils importe hashlib.md5."""
+        found = self._project_member(fqn)
+        if found is None or self.project is None:
+            return fqn
+        relative, name = found
+        if not self.project.may_reexport_crypto(relative):
+            return fqn
+        return self.project.python_facts(relative).aliases.get(name, fqn)
+
+    def project_constant(self, fqn: str) -> Any:
+        found = self._project_member(fqn)
+        if found is None or self.project is None:
+            return UNKNOWN
+        relative, name = found
+        return self.project.python_facts(relative).constants.get(name, UNKNOWN)
+
+    def parameter_values(self, node: Node | None) -> list[Any]:
+        """Valeurs qu'un paramètre reçoit de ses appelants ; vide si une seule est inconnue."""
+        target = self.follow(node)
+        if target is None or target.type != "identifier" or self.project is None:
+            return []
+        scope: Scope | None = self.scope_of(target)
+        name = text(target)
+        while scope is not None and name not in scope.bindings:
+            scope = scope.parent
+        if scope is None or scope.kind != "function_definition" or scope.parent is not self.module:
+            return []
+        declared = self._parameters.get((id(scope), name))
+        if declared is None:
+            return []
+        position, default = declared
+        calls = self.project.python_calls(self.path, scope.name)
+        values: list[Any] = []
+        for arguments in calls or []:
+            value = arguments.get(name, arguments.get(position, MISSING))
+            if value is MISSING:
+                value = self.value(default) if default is not None else UNKNOWN
+            if value is UNKNOWN:
+                return []
+            if value not in values:
+                values.append(value)
+        return values
+
+    def choices(self, node: Node | None) -> list[Any]:
+        """Toutes les valeurs connues possibles d'une expression."""
+        value = self.value(node)
+        if value is not UNKNOWN:
+            return [value]
+        return self.parameter_values(node)

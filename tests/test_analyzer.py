@@ -192,3 +192,14 @@ def test_sha1_hashing_data_in_a_kdf_is_still_reported(analyze):
     code = "import hashlib\ndef derive_key(data):\n    return hashlib.sha1(data).digest()\n"
     finding = only(analyze(code))
     assert (finding.rule_id, finding.asset.usage, finding.blocking) == ("CR002", "kdf", True)
+
+
+@pytest.mark.parametrize("code", [
+    "import ssl\nif v == ssl.TLSVersion.TLSv1:\n    pass\n",
+    "import ssl\nif v in (ssl.TLSVersion.TLSv1, ssl.TLSVersion.TLSv1_1):\n    pass\n",
+    "import ssl\nlegacy = v not in [ssl.PROTOCOL_TLSv1]\n",
+    "from ssl import PROTOCOL_TLSv1\nif v in {PROTOCOL_TLSv1}:\n    pass\n",
+])
+def test_comparing_a_legacy_version_is_not_enabling_it(analyze, code):
+    """Trouvé en analysant le propre code de l'outil."""
+    assert analyze(code) == []

@@ -11,7 +11,8 @@ import tree_sitter_python
 from tree_sitter import Language, Node, Parser
 
 from ..models import Analysis, Asset, BlindSpot
-from .pyresolve import Resolver, TreeTooDeep, text, walk
+from ..project import ModuleFacts, Project
+from .pyresolve import UNKNOWN, Resolver, TreeTooDeep, text, walk
 
 _LANGUAGE = Language(tree_sitter_python.language())
 
@@ -187,11 +188,12 @@ class PythonAnalyzer:
         analysis = self.inspect(source, path)
         return analysis.assets, analysis.has_error
 
-    def inspect(self, source: bytes, path: str, nested: bool = False) -> Analysis:
+    def inspect(self, source: bytes, path: str, nested: bool = False,
+                project: Project | None = None) -> Analysis:
         """Comme `analyze`, avec en plus les zones que l'analyse n'a pas pu voir."""
         tree = self._parser.parse(source)
         try:
-            run = _Run(tree.root_node, source, path)
+            run = _Run(tree.root_node, source, path, project)
         except TreeTooDeep:
             return Analysis([], True)  # signalé comme analyse partielle
         run.nested = None if nested else self
@@ -205,11 +207,11 @@ class PythonAnalyzer:
 
 
 class _Run:
-    def __init__(self, root: Node, source: bytes, path: str):
+    def __init__(self, root: Node, source: bytes, path: str, project: Project | None = None):
         self.root = root
         self.path = path
         self.lines = source.decode("utf-8", "replace").split("\n")
-        self.r = Resolver(root)
+        self.r = Resolver(root, path, project)
         self.assets: list[Asset] = []
         self.consumed: set[int] = set()
         self._scope_of_asset: dict[int, int] = {}
@@ -386,6 +388,9 @@ class _Run:
 
     # ── parcours ──────────────────────────────────────────────────────────
     def visit(self) -> None:
+        # Sans ces bibliothèques, aucun nom du fichier ne peut désigner ce qu'on y chercherait.
+        tls = self.r.imports_anything_from("ssl", "OpenSSL")
+        hashes = self.r.imports_anything_from("hashlib")
         for node in walk(self.root):
             if node.id in self.consumed:
                 continue
@@ -393,11 +398,11 @@ class _Run:
                 self.on_call(node)
             elif node.type == "assignment":
                 self.on_assignment(node)
-            elif node.type == "attribute":
+            elif node.type == "attribute" and tls:
                 self.on_attribute(node)
-            elif node.type == "identifier":
+            elif node.type == "identifier" and tls:
                 self.on_identifier(node)
-            if node.type in {"identifier", "attribute"} and node.id not in self.consumed:
+            if hashes and node.type in {"identifier", "attribute"} and node.id not in self.consumed:
                 self.on_reference(node)
 
     def on_reference(self, node: Node) -> None:
@@ -508,6 +513,12 @@ class _Run:
             self.emit(node, LEGACY_TLS[rhs.removeprefix("ssl.")], kind="protocol",
                       symbol="maximum_version")
 
+    def _is_compared(self, node: Node) -> bool:
+        current = self.up(node)
+        while current is not None and current.type in {"tuple", "list", "set", "parenthesized_expression"}:
+            current = self.up(current)
+        return current is not None and current.type == "comparison_operator"
+
     def on_identifier(self, node: Node) -> None:
         """Constante importée directement : `from ssl import PROTOCOL_TLSv1`."""
         binding = self.r.lookup(text(node), self.r.scope_of(node))
@@ -519,8 +530,7 @@ class _Run:
             return
         if parent.type == "attribute" and parent.child_by_field_name("attribute") == node:
             return
-        if parent.type == "comparison_operator" or (parent.type == "assignment"
-                                                    and parent.child_by_field_name("left") == node):
+        if self._is_compared(node) or (parent.type == "assignment" and parent.child_by_field_name("left") == node):
             return
         fqn = self.r.fqn(node) or ""
         legacy = None
@@ -540,8 +550,8 @@ class _Run:
             self.emit(node, OPENSSL_LEGACY_METHODS[fqn.rsplit(".", 1)[-1]], kind="protocol", symbol=fqn)
             return
         if fqn.startswith("ssl.") and fqn.removeprefix("ssl.") in LEGACY_TLS:
-            # Désactiver une ancienne version (options |= ssl.OP_NO_...) n'est pas concerné.
-            if parent is not None and parent.type == "comparison_operator":
+            # Comparer une version n'est pas l'activer (y compris `v in (A, B)`).
+            if self._is_compared(node):
                 return
             self.emit(node, LEGACY_TLS[fqn.removeprefix("ssl.")], kind="protocol", symbol=fqn)
 
@@ -628,13 +638,15 @@ class _Run:
         return None
 
     def h_hashlib_new(self, call: Call) -> None:
-        value = call.value(0, "name")
-        name = HASHES.get(value.lower().replace("-", "")) if isinstance(value, str) else None
-        if name is None and isinstance(value, str):
-            name = HASHES.get(value.lower())
-        if name:
+        names = []
+        for value in self.r.choices(call.arg(0, "name")):  # plusieurs si les appelants diffèrent
+            if isinstance(value, str):
+                name = HASHES.get(value.lower().replace("-", "")) or HASHES.get(value.lower())
+                if name:
+                    names.append(name)
+        for name in names:
             self._emit_hash(call, name)
-        else:
+        if not names:
             self.emit(call.node, "unknown", symbol=call.fqn, confidence="low", flags={"unresolved"})
 
     def h_file_digest(self, call: Call) -> None:
@@ -830,8 +842,9 @@ class _Run:
         module, _, rest = tail.partition(".")
         if module in {"rsa", "dsa"} and rest == "generate_private_key":
             position = 1 if module == "rsa" else 0
-            size = call.value(position, "key_size")
-            self._key(call, module.upper(), size, self._rsa_usage(call.node) if module == "rsa" else "signature")
+            usage = self._rsa_usage(call.node) if module == "rsa" else "signature"
+            for size in self.r.choices(call.arg(position, "key_size")) or [None]:
+                self._key(call, module.upper(), size, usage)
         elif module == "dsa" and rest == "generate_parameters":
             self._key(call, "DSA", call.value(0, "key_size"), "signature")
         elif module == "dh" and rest == "generate_parameters":
@@ -1073,3 +1086,67 @@ class _Run:
                     if asset.algorithm in classical and not weak_size:
                         asset.flags.add("hybrid")
                         asset.confidence = "medium"
+
+
+def _resolver_for(data: bytes, relative: str, project: Project) -> tuple[Node, Resolver] | None:
+    root = Parser(_LANGUAGE).parse(data).root_node
+    try:
+        return root, Resolver(root, relative, project)
+    except TreeTooDeep:
+        return None
+
+
+def module_facts(data: bytes, relative: str, project: Project) -> ModuleFacts:
+    """Constantes et réexports de niveau module."""
+    facts = ModuleFacts()
+    parsed = _resolver_for(data, relative, project)
+    if parsed is None:
+        return facts
+    _, resolver = parsed
+    for name, bindings in resolver.module.bindings.items():
+        binding = resolver.lookup(name, resolver.module)
+        if binding is None or not bindings:
+            continue
+        if binding.kind == "import":
+            facts.aliases[name] = resolver.through_project(binding.fqn).lstrip("@")
+            constant = resolver.project_constant(binding.fqn)
+            if constant is not UNKNOWN:
+                facts.constants[name] = constant
+        elif binding.kind == "value":
+            value = resolver.value(binding.node)
+            if value is not UNKNOWN:
+                facts.constants[name] = value
+            elif target := resolver.fqn(binding.node):
+                facts.aliases[name] = target
+    return facts
+
+
+def call_arguments(data: bytes, relative: str, project: Project, defined_in: str,
+                   function: str) -> list[dict[Any, Any]]:
+    """Arguments des appels à `function` (définie dans `defined_in`) trouvés dans `relative`."""
+    parsed = _resolver_for(data, relative, project)
+    if parsed is None:
+        return []
+    root, resolver = parsed
+    calls: list[dict[Any, Any]] = []
+    for node in walk(root):
+        if node.type != "call":
+            continue
+        callee = node.child_by_field_name("function")
+        if callee is None:
+            continue
+        if relative == defined_in:
+            binding = resolver.lookup(function, resolver.scope_of(callee))
+            matches = text(callee) == function and binding is not None and binding.kind == "other"
+        else:
+            target = resolver.fqn(callee)
+            matches = target is not None and project.split_python(target.lstrip("@")) == (defined_in, function)
+        if not matches:
+            continue
+        call = Call(node, function, resolver)
+        found: dict[Any, Any] = {index: resolver.value(a) for index, a in enumerate(call.positional)}
+        found.update({name: resolver.value(a) for name, a in call.keywords.items()})
+        if call.has_splat:
+            found = dict.fromkeys(found, UNKNOWN) | {0: UNKNOWN}
+        calls.append(found)
+    return calls

@@ -9,6 +9,7 @@ import tree_sitter_java
 from tree_sitter import Language, Node, Parser
 
 from ..models import Analysis
+from ..project import ModuleFacts, Project
 from .common import (
     KDF_IMPLEMENTATION_RE,
     PASSWORD_RE,
@@ -61,7 +62,8 @@ _SCOPES = frozenset({"class_declaration", "interface_declaration", "enum_declara
 class _Tree(SourceTree):
     scope_types = _SCOPES
 
-    def __init__(self, root: Node):
+    def __init__(self, root: Node, project: Project | None = None):
+        self.project = project
         self.imports: dict[str, str] = {}
         self.wildcards: set[str] = set()
         self.local_classes: set[str] = set()
@@ -96,6 +98,12 @@ class _Tree(SourceTree):
                 scope.bind(text(left), Binding("value", node=right))
         elif kind == "formal_parameter":
             scope.bind(text(node.child_by_field_name("name")), Binding("other"))
+
+    def project_constant(self, class_name: str, constant: str) -> Any:
+        if self.project is None:
+            return UNKNOWN
+        value = self.project.java_constant(class_name, constant)
+        return UNKNOWN if value is None else value
 
     def class_name(self, node: Node | None) -> str | None:
         """Nom simple, seulement si la référence désigne bien la classe de la bibliothèque."""
@@ -144,12 +152,20 @@ class _Tree(SourceTree):
             binding = self.scope_of(node).lookup(text(node))
             if binding is not None and binding.kind == "value":
                 return self.value(binding.node, depth + 1)
-        if kind == "field_access":  # this.ALGORITHM ou Classe.ALGORITHM
+            imported = self.imports.get(text(node), "")  # import static paquet.Classe.CONSTANTE
+            if binding is None and imported.count(".") >= 1:
+                return self.project_constant(imported.rsplit(".", 2)[-2], text(node))
+        if kind == "field_access":  # this.ALGORITHM, Classe.ALGORITHM ou autre fichier
             field = node.child_by_field_name("field")
-            if field is not None:
-                binding = self.scope_of(node).lookup(text(field))
-                if binding is not None and binding.kind == "value":
-                    return self.value(binding.node, depth + 1)
+            owner = node.child_by_field_name("object")
+            if field is not None and owner is not None:
+                name = text(owner).rsplit(".", 1)[-1]
+                if name == "this" or name in self.local_classes:
+                    binding = self.scope_of(node).lookup(text(field))
+                    if binding is not None and binding.kind == "value":
+                        return self.value(binding.node, depth + 1)
+                else:
+                    return self.project_constant(name, text(field))
         return UNKNOWN
 
 
@@ -165,14 +181,34 @@ def _first_after(nodes: list[Node], node: Node) -> Node | None:
     return nodes[position] if position < len(nodes) else None
 
 
+def module_facts(data: bytes, relative: str) -> ModuleFacts:
+    """Champs `static final` d'une classe."""
+    facts = ModuleFacts()
+    try:
+        tree = _Tree(Parser(_LANGUAGE).parse(data).root_node)
+    except TreeTooDeep:
+        return facts
+    for node in tree.nodes:
+        if node.type != "field_declaration":
+            continue
+        modifiers = next((text(c) for c in node.named_children if c.type == "modifiers"), "")
+        if "static" not in modifiers or "final" not in modifiers:
+            continue
+        for declarator in node.children_by_field_name("declarator"):
+            value = tree.value(declarator.child_by_field_name("value"))
+            if value is not UNKNOWN:
+                facts.constants[text(declarator.child_by_field_name("name"))] = value
+    return facts
+
+
 class JavaAnalyzer:
     def __init__(self) -> None:
         self._parser = Parser(_LANGUAGE)
 
-    def inspect(self, source: bytes, path: str) -> Analysis:
+    def inspect(self, source: bytes, path: str, project: Project | None = None) -> Analysis:
         root = self._parser.parse(source).root_node
         try:
-            tree = _Tree(root)
+            tree = _Tree(root, project)
         except TreeTooDeep:
             return Analysis([], True)
         run = _Run(tree, Collector(source, path))

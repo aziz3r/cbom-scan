@@ -21,6 +21,9 @@ from pathlib import Path
 
 from cbomscan.analyzers.java_analyzer import JavaAnalyzer
 from cbomscan.analyzers.javascript_analyzer import JavaScriptAnalyzer
+from cbomscan.discovery import iter_files
+from cbomscan.models import Coverage
+from cbomscan.project import Project
 from cbomscan.scanner import SKIPPED_DIRS
 
 COMMENTS_AND_STRINGS = re.compile(
@@ -66,6 +69,7 @@ def measure(root: Path):
     analyzers = {"Java": JavaAnalyzer(), "JavaScript": JavaScriptAnalyzer()}
     stats: Counter[str] = Counter()
     misses = []
+    project = Project({name: path for path, name in iter_files(root, [], Coverage())})
     for path in sorted(root.rglob("*")):
         relative = path.relative_to(root)
         if (not path.is_file() or path.is_symlink() or path.name.endswith(".min.js")
@@ -75,7 +79,7 @@ def measure(root: Path):
             if path.suffix not in suffixes:
                 continue
             source = path.read_text(encoding="utf-8", errors="replace")
-            assets = analyzers[language].inspect(source.encode(), relative.as_posix()).assets
+            assets = analyzers[language].inspect(source.encode(), relative.as_posix(), project=project).assets
             found = {a.line for a in assets}
             original = source.split("\n")
             for number, line in enumerate(code_only(source).split("\n"), 1):
