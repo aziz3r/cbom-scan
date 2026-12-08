@@ -7,6 +7,7 @@ et ne modifie pas le résultat de l'appel observé.
 
 import atexit
 import functools
+import hashlib
 import json
 import os
 import sys
@@ -178,13 +179,12 @@ def _install_stdlib():
 
 
 _SALT = os.urandom(16)
+_blake2b = hashlib.blake2b  # pris avant la pose des crochets : le mouchard ne s'observe pas
 _nonces = {}  # empreinte de (clé, nonce) -> empreinte du message ; jamais écrites
 
 
 def _digest(*parts):
-    import hashlib
-
-    state = hashlib.blake2b(key=_SALT)  # blake2b n'est pas observé comme un usage du projet
+    state = _blake2b(key=_SALT)
     for part in parts:
         data = bytes(part)
         state.update(len(data).to_bytes(8, "big") + data)

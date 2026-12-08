@@ -65,7 +65,10 @@ ignore = [
 "tests/*" = ["S", "B011", "E501", "RUF012"]
 "benchmarks/*" = ["S", "E501"]
 "scripts/*" = ["S"]
+"scripts/rapport/*" = ["S", "E501"]  # texte et style du rapport
+"docs/schemas/*" = ["E501"]          # légendes des schémas
 "examples/vulnerable/*" = ["S"]  # volontairement vulnérable
+"examples/execution/*" = ["S"]   # volontairement vulnérable
 "src/cbomscan/analyzers/tls.py" = ["S110"]
 "src/cbomscan/runtime/hooks/*" = ["S110", "SIM105"]  # un crochet ne doit jamais lever
 

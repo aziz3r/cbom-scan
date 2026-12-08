@@ -19,6 +19,8 @@
 
 ### Corrigé
 - Une observation à l'exécution pouvait effacer une alerte bloquante.
+- Le mouchard rapportait ses propres empreintes BLAKE2b comme des usages du programme.
+- L'interface web affichait le chemin complet du dossier analysé.
 - Clés reconstruites à partir de leurs nombres, `aes_key_wrap`, `SecretKeySpec` et
   algorithmes Java transmis entre méthodes n'étaient pas détectés.
 - Les fichiers `.h`, `.cc`, Lua, PowerShell et quelques autres n'étaient pas signalés.

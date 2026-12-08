@@ -206,3 +206,13 @@ def test_serve_function_starts_and_stops(tmp_path, monkeypatch, capsys):
     server.serve(tmp_path, 0)
     output = capsys.readouterr().out
     assert "http://127.0.0.1:" in output and "Arrêt" in output
+
+
+def test_the_page_never_reveals_where_the_folder_is_on_the_machine(tmp_path):
+    from cbomscan.server import run_scan
+
+    (tmp_path / "projet").mkdir()
+    (tmp_path / "projet" / "a.py").write_text("import hashlib\nhashlib.md5(b'')\n")
+    payload = run_scan(tmp_path.resolve(), "projet", False)
+    assert str(tmp_path.resolve()) not in json.dumps(payload)
+

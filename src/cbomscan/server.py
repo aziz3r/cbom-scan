@@ -96,7 +96,8 @@ def run_scan(root: Path, relative: str, strict_pqc: bool) -> dict[str, Any]:
         raise RequestError(HTTPStatus.UNPROCESSABLE_ENTITY, str(error)) from None
     shown = target.relative_to(root).as_posix()
     result.target = target.name if shown == "." else shown
-    command = ["cbom-scan", str(target)] + (["--strict-pqc"] if strict_pqc else [])
+    # Chemin relatif : la page (et ses captures) ne révèle pas l'arborescence de la machine.
+    command = ["cbom-scan", result.target, "--static-only"] + (["--strict-pqc"] if strict_pqc else [])
     payload = html.scenario(result.target, result, shlex.join(command), cbom_text)
     payload["sarif"] = sarif.render(result)
     return payload

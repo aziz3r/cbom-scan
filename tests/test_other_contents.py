@@ -185,3 +185,5 @@ def test_only_a_real_nonce_reuse_is_reported(write, tmp_path):
     reused = [e for e in observation.events if e["algorithm"] == "nonce-reuse"]
     assert [e["line"] for e in reused] == [14]  # même clé, même nonce, message différent
     assert "DIFFERENT" not in str(observation.events)
+    # Le mouchard calcule lui-même des empreintes : elles ne sont pas des usages du programme.
+    assert not any("blake2" in e["api"] for e in observation.events)
