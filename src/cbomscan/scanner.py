@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Protocol
 
 from . import baseline as baseline_module
+from . import dependencies
 from .analyzers import text_analyzer, tls
 from .analyzers.containers import component_script, notebook_cells
 from .analyzers.java_analyzer import JavaAnalyzer
@@ -153,6 +154,31 @@ def _units(content: str, relative: str, language: str | None,
     return [("", content)], language or "Python"
 
 
+def _read_manifest(path: Path, relative: str, coverage: Coverage) -> None:
+    try:
+        content = path.read_text(encoding="utf-8", errors="replace") if path.stat().st_size <= MAX_FILE_BYTES else ""
+    except OSError as error:
+        raise ScanError(f"fichier illisible : {relative} ({error.strerror})") from error
+    found = dependencies.parse(relative, content) if content else []
+    if found is None:
+        coverage.notes.append(f"{relative} : fichier de dépendances illisible")
+        return
+    coverage.dependencies += found
+
+
+def _unsupported_dependencies(coverage: Coverage) -> list[BlindSpot]:
+    """Une bibliothèque déclarée mais non comprise est une zone aveugle, même sans import vu."""
+    reported = " ".join(spot.reason.lower() for spot in coverage.blind_spots)
+    spots = []
+    for item in sorted(coverage.dependencies, key=lambda d: (d.name, d.path)):
+        short = item.name.rsplit(":", 1)[-1].lower()
+        if item.status != dependencies.UNSUPPORTED or short in reported or short.removeprefix("py") in reported:
+            continue
+        reported += f" {short}"
+        spots.append(BlindSpot(item.path, 1, f"dépendance cryptographique non analysée : {item.name}"))
+    return spots
+
+
 def _judge(assets: list[Asset], content: str, config: Config, strict_pqc: bool, today: dt.date,
            coverage: Coverage) -> list[Finding]:
     findings = [evaluate(a, config, strict_pqc) for a in assets]
@@ -196,6 +222,8 @@ def scan(
         for path, relative in found:
             coverage.files_seen += 1
             suffix = path.suffix.lower()
+            if dependencies.is_manifest(path.name):
+                _read_manifest(path, relative, coverage)
             language = SOURCE_LANGUAGES.get(suffix) or shebang_language(path)
             container = "notebook" if suffix == ".ipynb" else "composant" if suffix in COMPONENT_SUFFIXES else None
             if suffix in OTHER_LANGUAGES:
@@ -263,6 +291,7 @@ def scan(
             findings += _judge(assets, source_lines, config, strict_pqc, today, coverage)
 
     coverage.blind_spots = group_libraries(coverage.blind_spots)
+    coverage.blind_spots += _unsupported_dependencies(coverage)
 
     summary: dict[str, int] = {}
     if runtime is not None:

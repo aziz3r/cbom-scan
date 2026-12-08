@@ -21,6 +21,7 @@ dependencies = [
   "typer>=0.20",
   "rich>=14",
   "PyYAML>=6",
+  "defusedxml>=0.7",
 ]
 
 [project.optional-dependencies]
@@ -76,5 +77,5 @@ files = ["src/cbomscan"]
 exclude = ["runtime/hooks/"]
 
 [[tool.mypy.overrides]]
-module = ["tree_sitter_python", "tree_sitter_javascript", "tree_sitter_typescript", "tree_sitter_java", "tree_sitter", "cyclonedx.*"]
+module = ["defusedxml", "defusedxml.*", "tree_sitter_python", "tree_sitter_javascript", "tree_sitter_typescript", "tree_sitter_java", "tree_sitter", "cyclonedx.*", "packageurl"]
 ignore_missing_imports = true

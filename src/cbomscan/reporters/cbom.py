@@ -28,6 +28,7 @@ from cyclonedx.model.crypto import (
 from cyclonedx.output.json import JsonV1Dot6
 from cyclonedx.schema import SchemaVersion
 from cyclonedx.validation.json import JsonStrictValidator
+from packageurl import PackageURL
 
 from .. import __version__
 from ..models import Finding
@@ -193,6 +194,17 @@ def build_bom(result: ScanResult) -> Bom:
         bom.components.add(Component(
             name=name, type=ComponentType.CRYPTOGRAPHIC_ASSET, bom_ref=ref,
             crypto_properties=crypto, evidence=_evidence(findings), properties=_properties(findings)))
+
+    seen: set[str] = set()
+    for item in result.coverage.dependencies:
+        if item.purl in seen:
+            continue
+        seen.add(item.purl)
+        bom.components.add(Component(
+            name=item.name, version=item.version, type=ComponentType.LIBRARY,
+            bom_ref=_ref("library", item.purl), purl=PackageURL.from_string(item.purl),
+            properties=[Property(name="cbom-scan:analysis", value=item.status),
+                        Property(name="cbom-scan:declared-in", value=item.path)]))
 
     for component in bom.components:
         bom.register_dependency(component)

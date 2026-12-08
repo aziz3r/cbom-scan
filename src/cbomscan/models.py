@@ -144,3 +144,4 @@ class Coverage:
     notes: list[str] = field(default_factory=list)
     blind_spots: list[BlindSpot] = field(default_factory=list)
     languages: dict[str, int] = field(default_factory=dict)
+    dependencies: list[Any] = field(default_factory=list)  # dependencies.Dependency

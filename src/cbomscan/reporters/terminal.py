@@ -99,6 +99,11 @@ def render(result: ScanResult, console: Console, show_all: bool = True) -> None:
     else:
         console.print(Text(
             f"Statut CI : BLOQUÉ (code 1) — {' ; '.join(result.gate.reasons)}", style="bold red"))
+    if result.coverage.dependencies:
+        labels = {"analysed": "analysée", "partial": "partielle", "unsupported": "NON ANALYSÉE"}
+        listing = sorted({(d.name, d.status) for d in result.coverage.dependencies})
+        console.print(Text("Bibliothèques cryptographiques : "
+                           + ", ".join(f"{clean(n)} ({labels[s]})" for n, s in listing), style="dim"))
     warnings = coverage_warnings(result)
     if warnings:
         console.print(Text("\nCouverture et limites :", style="bold"))

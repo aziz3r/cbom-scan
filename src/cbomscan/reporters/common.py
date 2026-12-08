@@ -80,6 +80,8 @@ def result_dict(result: ScanResult) -> dict[str, Any]:
             "files_seen": coverage.files_seen, "python_files": coverage.python_files,
             "pki_files": coverage.pki_files,
             "languages": coverage.languages,
+            "dependencies": [{"name": clean(d.name), "ecosystem": d.ecosystem, "version": d.version,
+                              "status": d.status, "path": clean(d.path)} for d in coverage.dependencies],
             "blind_spots": [{"path": clean(b.path), "line": b.line, "reason": clean(b.reason)}
                             for b in coverage.blind_spots],
             "parse_errors": [clean(p) for p in coverage.parse_errors],
