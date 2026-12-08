@@ -388,6 +388,9 @@ class _Run:
 
     # ── parcours ──────────────────────────────────────────────────────────
     def visit(self) -> None:
+        # Sans ces bibliothèques, aucun nom du fichier ne peut désigner ce qu'on y chercherait.
+        tls = self.r.imports_anything_from("ssl", "OpenSSL")
+        hashes = self.r.imports_anything_from("hashlib")
         for node in walk(self.root):
             if node.id in self.consumed:
                 continue
@@ -395,11 +398,11 @@ class _Run:
                 self.on_call(node)
             elif node.type == "assignment":
                 self.on_assignment(node)
-            elif node.type == "attribute":
+            elif node.type == "attribute" and tls:
                 self.on_attribute(node)
-            elif node.type == "identifier":
+            elif node.type == "identifier" and tls:
                 self.on_identifier(node)
-            if node.type in {"identifier", "attribute"} and node.id not in self.consumed:
+            if hashes and node.type in {"identifier", "attribute"} and node.id not in self.consumed:
                 self.on_reference(node)
 
     def on_reference(self, node: Node) -> None:

@@ -91,6 +91,8 @@ def run(
     exclude: Annotated[list[str] | None, typer.Option("--exclude", help="Motif à exclure. Répétable.")] = None,
     runtime_path: Annotated[Path | None, typer.Option(
         "--runtime", help="Observations de « cbom-trace » à croiser avec l'analyse statique.")] = None,
+    jobs: Annotated[int | None, typer.Option(
+        "--jobs", min=1, max=64, help="Processus d'analyse (automatique par défaut ; 1 : séquentiel).")] = None,
     fail_on_incomplete: Annotated[bool, typer.Option(
         "--fail-on-incomplete", help="Bloquer aussi quand une partie du projet n'a pas pu être analysée.")] = False,
     quiet_ok: Annotated[bool, typer.Option("--hide-ok", help="Masquer les actifs conformes au terminal.")] = False,
@@ -136,7 +138,7 @@ def run(
             observed = [a for a in map(runtime_merge.to_asset, runtime_merge.load(runtime_path)) if a is not None]
         result = scan(target, config=config, tls_targets=tls, baseline=known,
                       strict_pqc=strict_pqc, min_score=min_score, fail_on_incomplete=fail_on_incomplete,
-                      runtime=observed)
+                      runtime=observed, jobs=jobs)
         cbom_text = None
         if not no_cbom or html_path:
             cbom_text = cbom.render(result)

@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Protocol
 
 from . import baseline as baseline_module
-from . import dependencies
+from . import dependencies, parallel
 from .analyzers import text_analyzer, tls
 from .analyzers.containers import component_script, notebook_cells
 from .analyzers.java_analyzer import JavaAnalyzer
@@ -197,6 +197,7 @@ def scan(
     today: dt.date | None = None,
     fail_on_incomplete: bool = False,
     runtime: list[Asset] | None = None,
+    jobs: int | None = None,
 ) -> ScanResult:
     started = time.perf_counter()
     config = config or Config()
@@ -218,7 +219,11 @@ def scan(
             found = list(iter_files(target, config.exclude, coverage))
         except DiscoveryError as error:
             raise ScanError(str(error)) from error
-        project = Project({relative: path for path, relative in found}, limit)
+        files = {relative: path for path, relative in found}
+        project = Project(files, limit)
+        tasks = [(relative, SOURCE_LANGUAGES[path.suffix.lower()]) for path, relative in found
+                 if path.suffix.lower() in SOURCE_LANGUAGES and path.stat().st_size <= limit]
+        prepared = parallel.analyse(tasks, files, limit, jobs if jobs is not None else parallel.default_jobs())
         for path, relative in found:
             coverage.files_seen += 1
             suffix = path.suffix.lower()
@@ -264,7 +269,10 @@ def scan(
                 units, language = _units(content, relative, language, container)
                 analysis = Analysis([], False)
                 for label, code in units:
-                    part = analyzers[language].inspect(code.encode(), relative, project=project)
+                    ready = prepared.pop(relative, None) if container is None else None
+                    if isinstance(ready, str):
+                        raise RuntimeError(ready)
+                    part = ready or analyzers[language].inspect(code.encode(), relative, project=project)
                     for asset in part.assets:
                         if label:
                             asset.symbol = f"{label} : {asset.symbol}"

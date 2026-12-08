@@ -115,7 +115,8 @@ class Resolver:
                 raise TreeTooDeep(f"imbrication supérieure à {MAX_TREE_DEPTH} niveaux")
             inner = current
             self._scope_of_node[node.id] = current
-            for child in node.named_children:
+            children = node.named_children  # chaque accès reconstruit la liste : une seule fois
+            for child in children:
                 self._parents[child.id] = node
             if node.type in _SCOPE_NODES:
                 name = text(node.child_by_field_name("name"))
@@ -127,7 +128,7 @@ class Resolver:
                 self._record_fixture(node, name)
             else:
                 self._bind_statement(node, current)
-            stack.extend((c, inner, depth + 1) for c in reversed(node.named_children))
+            stack.extend((c, inner, depth + 1) for c in reversed(children))
 
     def _record_fixture(self, node: Node, name: str) -> None:
         """`@pytest.fixture def jwt() -> PyJWT` : le paramètre `jwt` des tests est un PyJWT."""
@@ -234,6 +235,12 @@ class Resolver:
         """Parent en O(1) (Tree-sitter le recalcule depuis la racine à chaque appel)."""
         found = self._parents.get(node.id)
         return found if found is not None else node.parent
+
+    def imports_anything_from(self, *roots: str) -> bool:
+        """Un nom importé désigne-t-il l'une de ces bibliothèques (directement ou par réexport) ?"""
+        scopes = [self.module, *self._scopes.values()]
+        return any(binding.kind == "import" and self.through_project(binding.fqn).split(".")[0] in roots
+                   for scope in scopes for bindings in scope.bindings.values() for binding in bindings)
 
     def scope_of(self, node: Node) -> Scope:
         cached = self._scope_of_node.get(node.id)
