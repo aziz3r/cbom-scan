@@ -11,7 +11,8 @@ import tree_sitter_python
 from tree_sitter import Language, Node, Parser
 
 from ..models import Analysis, Asset, BlindSpot
-from .pyresolve import Resolver, TreeTooDeep, text, walk
+from ..project import ModuleFacts, Project
+from .pyresolve import UNKNOWN, Resolver, TreeTooDeep, text, walk
 
 _LANGUAGE = Language(tree_sitter_python.language())
 
@@ -187,11 +188,12 @@ class PythonAnalyzer:
         analysis = self.inspect(source, path)
         return analysis.assets, analysis.has_error
 
-    def inspect(self, source: bytes, path: str, nested: bool = False) -> Analysis:
+    def inspect(self, source: bytes, path: str, nested: bool = False,
+                project: Project | None = None) -> Analysis:
         """Comme `analyze`, avec en plus les zones que l'analyse n'a pas pu voir."""
         tree = self._parser.parse(source)
         try:
-            run = _Run(tree.root_node, source, path)
+            run = _Run(tree.root_node, source, path, project)
         except TreeTooDeep:
             return Analysis([], True)  # signalé comme analyse partielle
         run.nested = None if nested else self
@@ -205,11 +207,11 @@ class PythonAnalyzer:
 
 
 class _Run:
-    def __init__(self, root: Node, source: bytes, path: str):
+    def __init__(self, root: Node, source: bytes, path: str, project: Project | None = None):
         self.root = root
         self.path = path
         self.lines = source.decode("utf-8", "replace").split("\n")
-        self.r = Resolver(root)
+        self.r = Resolver(root, path, project)
         self.assets: list[Asset] = []
         self.consumed: set[int] = set()
         self._scope_of_asset: dict[int, int] = {}
@@ -628,13 +630,15 @@ class _Run:
         return None
 
     def h_hashlib_new(self, call: Call) -> None:
-        value = call.value(0, "name")
-        name = HASHES.get(value.lower().replace("-", "")) if isinstance(value, str) else None
-        if name is None and isinstance(value, str):
-            name = HASHES.get(value.lower())
-        if name:
+        names = []
+        for value in self.r.choices(call.arg(0, "name")):  # plusieurs si les appelants diffèrent
+            if isinstance(value, str):
+                name = HASHES.get(value.lower().replace("-", "")) or HASHES.get(value.lower())
+                if name:
+                    names.append(name)
+        for name in names:
             self._emit_hash(call, name)
-        else:
+        if not names:
             self.emit(call.node, "unknown", symbol=call.fqn, confidence="low", flags={"unresolved"})
 
     def h_file_digest(self, call: Call) -> None:
@@ -830,8 +834,9 @@ class _Run:
         module, _, rest = tail.partition(".")
         if module in {"rsa", "dsa"} and rest == "generate_private_key":
             position = 1 if module == "rsa" else 0
-            size = call.value(position, "key_size")
-            self._key(call, module.upper(), size, self._rsa_usage(call.node) if module == "rsa" else "signature")
+            usage = self._rsa_usage(call.node) if module == "rsa" else "signature"
+            for size in self.r.choices(call.arg(position, "key_size")) or [None]:
+                self._key(call, module.upper(), size, usage)
         elif module == "dsa" and rest == "generate_parameters":
             self._key(call, "DSA", call.value(0, "key_size"), "signature")
         elif module == "dh" and rest == "generate_parameters":
@@ -1073,3 +1078,67 @@ class _Run:
                     if asset.algorithm in classical and not weak_size:
                         asset.flags.add("hybrid")
                         asset.confidence = "medium"
+
+
+def _resolver_for(data: bytes, relative: str, project: Project) -> tuple[Node, Resolver] | None:
+    root = Parser(_LANGUAGE).parse(data).root_node
+    try:
+        return root, Resolver(root, relative, project)
+    except TreeTooDeep:
+        return None
+
+
+def module_facts(data: bytes, relative: str, project: Project) -> ModuleFacts:
+    """Constantes et réexports de niveau module."""
+    facts = ModuleFacts()
+    parsed = _resolver_for(data, relative, project)
+    if parsed is None:
+        return facts
+    _, resolver = parsed
+    for name, bindings in resolver.module.bindings.items():
+        binding = resolver.lookup(name, resolver.module)
+        if binding is None or not bindings:
+            continue
+        if binding.kind == "import":
+            facts.aliases[name] = resolver.through_project(binding.fqn).lstrip("@")
+            constant = resolver.project_constant(binding.fqn)
+            if constant is not UNKNOWN:
+                facts.constants[name] = constant
+        elif binding.kind == "value":
+            value = resolver.value(binding.node)
+            if value is not UNKNOWN:
+                facts.constants[name] = value
+            elif target := resolver.fqn(binding.node):
+                facts.aliases[name] = target
+    return facts
+
+
+def call_arguments(data: bytes, relative: str, project: Project, defined_in: str,
+                   function: str) -> list[dict[Any, Any]]:
+    """Arguments des appels à `function` (définie dans `defined_in`) trouvés dans `relative`."""
+    parsed = _resolver_for(data, relative, project)
+    if parsed is None:
+        return []
+    root, resolver = parsed
+    calls: list[dict[Any, Any]] = []
+    for node in walk(root):
+        if node.type != "call":
+            continue
+        callee = node.child_by_field_name("function")
+        if callee is None:
+            continue
+        if relative == defined_in:
+            binding = resolver.lookup(function, resolver.scope_of(callee))
+            matches = text(callee) == function and binding is not None and binding.kind == "other"
+        else:
+            target = resolver.fqn(callee)
+            matches = target is not None and project.split_python(target.lstrip("@")) == (defined_in, function)
+        if not matches:
+            continue
+        call = Call(node, function, resolver)
+        found: dict[Any, Any] = {index: resolver.value(a) for index, a in enumerate(call.positional)}
+        found.update({name: resolver.value(a) for name, a in call.keywords.items()})
+        if call.has_splat:
+            found = dict.fromkeys(found, UNKNOWN) | {0: UNKNOWN}
+        calls.append(found)
+    return calls

@@ -72,7 +72,7 @@ def test_scan_a_single_file_and_exclusions(write, tmp_path):
 
 
 def test_pki_files_too_large_are_skipped(write, tmp_path):
-    write("p/big.pem", b"x" * 2_100_000)
+    write("p/big.pem", b"x" * 5_100_000)
     result = scan(tmp_path / "p")
     assert result.findings == [] and any("big.pem" in s for s in result.coverage.skipped)
 

@@ -9,6 +9,7 @@ import tree_sitter_typescript
 from tree_sitter import Language, Node, Parser
 
 from ..models import Analysis
+from ..project import ModuleFacts, Project
 from .common import (
     KDF_IMPLEMENTATION_RE,
     PASSWORD_RE,
@@ -99,9 +100,25 @@ def parse_cipher(name: str) -> tuple[str, int | None, str | None] | None:
 class _Tree(SourceTree):
     scope_types = _FUNCTIONS
 
-    def __init__(self, root: Node):
+    def __init__(self, root: Node, path: str = "", project: Project | None = None):
         self.imported: set[str] = set()
+        self.path = path
+        self.project = project
         super().__init__(root)
+
+    def resolve_specifier(self, source: str) -> str:
+        """« ./config » -> « @config.js| » ; la racine d'un paquet du projet -> son nom."""
+        if self.project is not None and source.startswith("."):
+            found = self.project.js_module(self.path, source)
+            if found is not None:
+                return module_name(found.removeprefix("paquet:")) if found.startswith("paquet:") else f"@{found}|"
+        return module_name(source)
+
+    def _external(self, fqn: str) -> tuple[ModuleFacts, str] | None:
+        if self.project is None or not fqn.startswith("@") or "|." not in fqn:
+            return None
+        relative, _, member = fqn[1:].partition("|.")
+        return self.project.js_facts(relative), member
 
     # ── déclarations ──────────────────────────────────────────────────────
     def declare(self, node: Node, scope: Scope, inner: Scope) -> None:
@@ -137,7 +154,7 @@ class _Tree(SourceTree):
                     if names and strings:
                         self._bind_module(scope, text(names[0]), self._literal(strings[0]))
             return
-        module = module_name(self._literal(source))
+        module = self.resolve_specifier(self._literal(source))
         self.imported.add(module)
         for clause in node.named_children:
             if clause.type != "import_clause":
@@ -156,7 +173,7 @@ class _Tree(SourceTree):
                         scope.bind(text(alias) if alias is not None else original, Binding("import", target))
 
     def _bind_module(self, scope: Scope, name: str, source: str) -> None:
-        module = module_name(source)
+        module = self.resolve_specifier(source)
         self.imported.add(module)
         scope.bind(name, Binding("import", module))
 
@@ -180,7 +197,7 @@ class _Tree(SourceTree):
         if function is None or text(function) not in {"require", "import"} or arguments is None:
             return None
         strings = [c for c in arguments.named_children if c.type == "string"]
-        return module_name(self._literal(strings[0])) if strings else None
+        return self.resolve_specifier(self._literal(strings[0])) if strings else None
 
     def _declare_variable(self, node: Node, scope: Scope) -> None:
         name, value = node.child_by_field_name("name"), node.child_by_field_name("value")
@@ -227,7 +244,7 @@ class _Tree(SourceTree):
             if binding is None:  # global du langage ou du navigateur
                 return f"global.{text(node)}"
             if binding.kind == "import":
-                return binding.fqn
+                return self.through_project(binding.fqn)
             if binding.kind == "member" and binding.node is not None:
                 base = self.fqn(binding.node, depth + 1)
                 return f"{base}.{binding.fqn}" if base else None
@@ -236,7 +253,7 @@ class _Tree(SourceTree):
             return None
         if node.type == "member_expression":
             base = self.fqn(node.child_by_field_name("object"), depth + 1)
-            return f"{base}.{text(node.child_by_field_name('property'))}" if base else None
+            return self.through_project(f"{base}.{text(node.child_by_field_name('property'))}") if base else None
         if node.type == "subscript_expression":
             base = self.fqn(node.child_by_field_name("object"), depth + 1)
             index = self.value(node.child_by_field_name("index"), depth + 1)
@@ -294,7 +311,20 @@ class _Tree(SourceTree):
             binding = self.scope_of(node).lookup(text(node))
             if binding is not None and binding.kind == "value":
                 return self.value(binding.node, depth + 1)
+            if binding is not None and binding.kind == "import":
+                return self.project_constant(binding.fqn)
+        if kind == "member_expression":
+            fqn = self.fqn(node)
+            return self.project_constant(fqn) if fqn else UNKNOWN
         return UNKNOWN
+
+    def through_project(self, fqn: str) -> str:
+        found = self._external(fqn)
+        return found[0].aliases.get(found[1], fqn) if found else fqn
+
+    def project_constant(self, fqn: str) -> Any:
+        found = self._external(fqn)
+        return found[0].constants.get(found[1], UNKNOWN) if found else UNKNOWN
 
     def property(self, node: Node | None, name: str) -> Node | None:
         """Valeur d'une propriété dans un objet littéral (éventuellement via une variable)."""
@@ -315,11 +345,11 @@ class JavaScriptAnalyzer:
     def __init__(self) -> None:
         self._parsers = {name: Parser(language) for name, language in _GRAMMARS.items()}
 
-    def inspect(self, source: bytes, path: str) -> Analysis:
+    def inspect(self, source: bytes, path: str, project: Project | None = None) -> Analysis:
         grammar = _SUFFIX_GRAMMAR.get(path[path.rfind("."):].lower(), "js")
         root = self._parsers[grammar].parse(source).root_node
         try:
-            tree = _Tree(root)
+            tree = _Tree(root, path, project)
         except TreeTooDeep:
             return Analysis([], True)
         run = _Run(tree, Collector(source, path))
@@ -517,6 +547,9 @@ class _Run:
             self.out.emit(node, "scrypt", usage="kdf", symbol=symbol)
         elif name in {"hkdf", "hkdfSync"}:
             self.out.emit(node, "HKDF", usage="kdf", symbol=symbol)
+        elif name in {"createPrivateKey", "createPublicKey"}:
+            # La clé vient d'un fichier ou d'une variable : algorithme inconnu à la lecture du code.
+            self.out.emit(node, "unknown", usage="unknown", symbol=symbol, confidence="low", flags={"unresolved"})
         elif name in {"publicEncrypt", "privateDecrypt"}:
             padding = self.t.property(arg(0), "padding")
             flags = {"pkcs1v15-encryption"} if padding is not None and "RSA_PKCS1_PADDING" in text(padding) else set()
@@ -690,3 +723,48 @@ class _Run:
             declared = self.t.property(options, "iterations")
             iterations = self.t.value(declared) if declared is not None else 1
             self.out.pbkdf2(node, "SHA-1", iterations, symbol)
+
+
+def module_facts(data: bytes, relative: str, project: Project) -> ModuleFacts:
+    """Constantes et réexports qu'un module met à disposition."""
+    facts = ModuleFacts()
+    grammar = _SUFFIX_GRAMMAR.get(relative[relative.rfind("."):].lower(), "js")
+    root = Parser(_GRAMMARS[grammar]).parse(data).root_node
+    try:
+        tree = _Tree(root, relative, project)
+    except TreeTooDeep:
+        return facts
+
+    def record(name: str, node: Node) -> None:
+        value = tree.value(node)
+        if value is not UNKNOWN:
+            facts.constants[name] = value
+        elif target := tree.fqn(node):
+            facts.aliases[name] = target
+
+    for name in tree.module.bindings:
+        binding = tree.module.lookup(name)
+        if binding is None:
+            continue
+        if binding.kind == "value" and binding.node is not None:
+            record(name, binding.node)
+        elif binding.kind == "import":
+            facts.aliases[name] = tree.through_project(binding.fqn)
+    for node in tree.nodes:  # CommonJS : exports.X = …, module.exports = { … }
+        if node.type != "assignment_expression":
+            continue
+        left, right = node.child_by_field_name("left"), node.child_by_field_name("right")
+        if left is None or right is None:
+            continue
+        target = text(left)
+        if target.startswith(("exports.", "module.exports.")):
+            record(target.rsplit(".", 1)[-1], right)
+        elif target == "module.exports" and right.type == "object":
+            for child in right.named_children:
+                if child.type == "pair":
+                    value_node = child.child_by_field_name("value")
+                    if value_node is not None:
+                        record(text(child.child_by_field_name("key")).strip("\"'"), value_node)
+                elif child.type == "shorthand_property_identifier":
+                    record(text(child), child)
+    return facts

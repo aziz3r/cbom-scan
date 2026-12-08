@@ -102,7 +102,7 @@ def test_complete_analysis_is_passed():
     ("a.py", "exec(source)\n", "zone(s) aveugle(s)"),
     ("a.py", "def (:\n", "partiellement"),
     ("a.go", "package main\n", "non pris en charge"),
-    ("app.min.js", "x=1", "ignoré(s)"),
+    ("cassé.ipynb", "pas du json", "partiellement"),
 ])
 def test_incomplete_analysis_is_never_a_clean_pass(write, tmp_path, name, content, gap):
     result = scan(project(write, tmp_path, name, content))
