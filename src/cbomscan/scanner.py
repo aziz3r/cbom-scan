@@ -21,6 +21,7 @@ from .discovery import ALWAYS_SKIPPED, DEPENDENCY_DIRS, NOT_A_GAP, DiscoveryErro
 from .models import Analysis, Asset, BlindSpot, Coverage, Finding
 from .policy import evaluate
 from .project import Project
+from .runtime.merge import merge
 from .scoring import Scores, compute
 
 SKIPPED_DIRS = ALWAYS_SKIPPED | DEPENDENCY_DIRS  # pour les outils de mesure
@@ -61,6 +62,7 @@ class ScanResult:
     strict_pqc: bool = False
     min_score: int | None = None
     has_baseline: bool = False
+    runtime: dict[str, int] = field(default_factory=dict)  # bilan statique / dynamique
     timestamp: dt.datetime = field(default_factory=lambda: dt.datetime.now(dt.UTC))
 
     @property
@@ -168,6 +170,7 @@ def scan(
     min_score: int | None = None,
     today: dt.date | None = None,
     fail_on_incomplete: bool = False,
+    runtime: list[Asset] | None = None,
 ) -> ScanResult:
     started = time.perf_counter()
     config = config or Config()
@@ -261,6 +264,13 @@ def scan(
 
     coverage.blind_spots = group_libraries(coverage.blind_spots)
 
+    summary: dict[str, int] = {}
+    if runtime is not None:
+        only_runtime, summary = merge([f.asset for f in findings], runtime)
+        # Une alerte « inconnu » que l'exécution a identifiée est remplacée par le fait observé.
+        findings = [f for f in findings if "resolved-at-runtime" not in f.asset.flags]
+        findings += [evaluate(a, config, strict_pqc) for a in only_runtime]
+
     for endpoint in tls_targets or []:
         assets, notes, errors = tls.inspect(endpoint)
         coverage.notes += notes
@@ -278,7 +288,7 @@ def scan(
         target=str(target) if target is not None else ", ".join(tls_targets or []),
         findings=findings, coverage=coverage, scores=scores, gate=Gate(True),
         duration=0.0, strict_pqc=strict_pqc, min_score=min_score,
-        has_baseline=baseline is not None,
+        has_baseline=baseline is not None, runtime=summary,
     )
     reasons = []
     if result.violations:

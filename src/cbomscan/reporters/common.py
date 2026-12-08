@@ -48,6 +48,7 @@ def finding_dict(result: ScanResult, finding: Finding) -> dict[str, Any]:
         "line": asset.line,
         "symbol": clean(asset.symbol),
         "source": asset.source,
+        "confirmed": "confirmed-at-runtime" in asset.flags,
         "confidence": asset.confidence,
         "classical": finding.classical.value,
         "quantum": finding.quantum.value,
@@ -74,6 +75,7 @@ def result_dict(result: ScanResult) -> dict[str, Any]:
                  "strict_pqc": result.strict_pqc, "min_score": result.min_score,
                  "baseline": result.has_baseline},
         "counts": dict(result.counts()),
+        "runtime": result.runtime,
         "coverage": {
             "files_seen": coverage.files_seen, "python_files": coverage.python_files,
             "pki_files": coverage.pki_files,

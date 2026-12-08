@@ -29,6 +29,7 @@ demo = ["argon2-cffi>=23"]
 
 [project.scripts]
 cbom-scan = "cbomscan.cli:main"
+cbom-trace = "cbomscan.runtime.trace:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/cbomscan"]
@@ -65,13 +66,14 @@ ignore = [
 "scripts/*" = ["S"]
 "examples/vulnerable/*" = ["S"]  # volontairement vulnérable
 "src/cbomscan/analyzers/tls.py" = ["S110"]
+"src/cbomscan/runtime/hooks/*" = ["S110", "SIM105"]  # un crochet ne doit jamais lever
 
 [tool.mypy]
 python_version = "3.11"
 strict = true
 warn_unreachable = true
 files = ["src/cbomscan"]
-exclude = []
+exclude = ["runtime/hooks/"]
 
 [[tool.mypy.overrides]]
 module = ["tree_sitter_python", "tree_sitter_javascript", "tree_sitter_typescript", "tree_sitter_java", "tree_sitter", "cyclonedx.*"]

@@ -78,6 +78,12 @@ def render(result: ScanResult, console: Console, show_all: bool = True) -> None:
     console.print(Text("Hygiène actuelle   ").append_text(_bar(result.scores.hygiene)))
     console.print(Text("Préparation PQC    ").append_text(_bar(result.scores.pqc)))
 
+    if result.runtime:
+        r = result.runtime
+        console.print(Text(
+            f"Exécution : {r['confirmed']} actif(s) confirmé(s), {r['only_runtime']} apporté(s) par "
+            f"l'exécution ({r['resolved']} inconnue(s) levée(s)), {r['not_executed']} non exécuté(s).",
+            style="cyan"))
     if result.gate.passed:
         if result.verdict == "partial":
             console.print(Text(
