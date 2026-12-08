@@ -15,6 +15,8 @@ from pathlib import Path
 from .analyzers.java_analyzer import JavaAnalyzer
 from .analyzers.javascript_analyzer import JavaScriptAnalyzer
 from .analyzers.python_analyzer import PythonAnalyzer
+from .analyzers.shell_analyzer import ShellAnalyzer
+from .analyzers.sql_analyzer import SqlAnalyzer
 from .models import Analysis
 from .project import Project
 
@@ -43,13 +45,9 @@ def _analyse(task: tuple[str, str]) -> tuple[str, Analysis | str]:
     data = _project.read(relative)
     if data is None:
         return relative, "fichier illisible"
-    analyzer: PythonAnalyzer | JavaAnalyzer | JavaScriptAnalyzer
-    if language == "Python":
-        analyzer = PythonAnalyzer()
-    elif language == "Java":
-        analyzer = JavaAnalyzer()
-    else:
-        analyzer = JavaScriptAnalyzer()
+    analyzers: dict[str, type[PythonAnalyzer | JavaAnalyzer | JavaScriptAnalyzer | ShellAnalyzer | SqlAnalyzer]] = {
+        "Python": PythonAnalyzer, "Java": JavaAnalyzer, "Shell": ShellAnalyzer, "SQL": SqlAnalyzer}
+    analyzer = analyzers.get(language, JavaScriptAnalyzer)()
     try:
         return relative, analyzer.inspect(data, relative, project=_project)
     except Exception as error:  # transmis au processus principal, qui échoue

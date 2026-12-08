@@ -13,7 +13,7 @@
 # Les références indiquent l'origine de la règle. Les seuils sont des choix de
 # cette politique : vérifiez-les avant tout usage réglementaire.
 
-version: "1.3"
+version: "1.4"
 rules:
   # ── Recherche textuelle (langages sans analyseur) ────────────────────────
   # En tête : un nom repéré dans du texte ne doit jamais bloquer.
@@ -40,6 +40,14 @@ rules:
     when: {flag: learned}
     recommendation: "Vérifier, puis passer l'entrée à confirmed ou rejected dans cbom-learned.yml."
     reference: "Exécution antérieure"
+
+  - id: GN004
+    title: Signature cryptographique repérée dans un programme compilé
+    severity: review
+    classical: unknown
+    when: {flag: binary-signature}
+    recommendation: "Indice seulement : vérifier la bibliothèque ou le code source correspondant."
+    reference: "Limite de l'outil"
 
   # ── Contextes qui neutralisent une alerte ────────────────────────────────
   - id: IN001
@@ -74,6 +82,30 @@ rules:
     when: {algorithm: [insecure-random]}
     recommendation: "Utiliser un générateur cryptographique : secrets (Python), crypto.randomBytes (Node), SecureRandom (Java)."
     reference: "CWE-338"
+
+  - id: CR018
+    title: Même clé et même nonce pour deux messages différents
+    severity: critical
+    classical: broken
+    when: {algorithm: [nonce-reuse]}
+    recommendation: "Tirer un nonce neuf pour chaque message (os.urandom(12)), ou employer un mode résistant (AES-GCM-SIV)."
+    reference: "NIST SP 800-38D ; CWE-323"
+
+  - id: RV009
+    title: Clé écrite dans un fichier de test
+    severity: medium
+    classical: weak
+    when: {algorithm: [hardcoded-key], flag: in-test}
+    recommendation: "Vérifier que cette clé n'est qu'une valeur d'essai, jamais utilisée en production."
+    reference: "CWE-321"
+
+  - id: CR019
+    title: Clé écrite en dur dans le code
+    severity: high
+    classical: weak
+    when: {algorithm: [hardcoded-key]}
+    recommendation: "La sortir du code (coffre à secrets, variable d'environnement), puis la renouveler."
+    reference: "CWE-321 ; CWE-798"
 
   # ── Protocoles ───────────────────────────────────────────────────────────
   - id: CR007

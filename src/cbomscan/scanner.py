@@ -12,12 +12,14 @@ from typing import Protocol
 from . import baseline as baseline_module
 from . import dependencies, parallel
 from . import learned as learned_module
-from .analyzers import generic, text_analyzer, tls
+from .analyzers import binary, cloud, generic, hardcoded, text_analyzer, tls
 from .analyzers.containers import component_script, notebook_cells
 from .analyzers.java_analyzer import JavaAnalyzer
 from .analyzers.javascript_analyzer import JavaScriptAnalyzer
 from .analyzers.pki import PKI_SUFFIXES, analyze_pki
 from .analyzers.python_analyzer import PythonAnalyzer
+from .analyzers.shell_analyzer import ShellAnalyzer
+from .analyzers.sql_analyzer import SqlAnalyzer
 from .config import Config
 from .discovery import ALWAYS_SKIPPED, DEPENDENCY_DIRS, NOT_A_GAP, DiscoveryError, iter_files
 from .models import Analysis, Asset, BlindSpot, Coverage, Finding
@@ -28,10 +30,12 @@ from .scoring import Scores, compute
 
 SKIPPED_DIRS = ALWAYS_SKIPPED | DEPENDENCY_DIRS  # pour les outils de mesure
 COMPONENT_SUFFIXES = {".vue", ".svelte"}
-SHEBANG_LANGUAGES = {b"python": "Python", b"python3": "Python", b"node": "JavaScript"}
+SHEBANG_LANGUAGES = {b"python": "Python", b"python3": "Python", b"node": "JavaScript", b"sh": "Shell",
+                     b"bash": "Shell", b"zsh": "Shell"}
 SOURCE_LANGUAGES = {".py": "Python", ".pyw": "Python", ".js": "JavaScript", ".jsx": "JavaScript",
                     ".mjs": "JavaScript", ".cjs": "JavaScript", ".ts": "TypeScript", ".tsx": "TypeScript",
-                    ".mts": "TypeScript", ".cts": "TypeScript", ".java": "Java"}
+                    ".mts": "TypeScript", ".cts": "TypeScript", ".java": "Java", ".sh": "Shell", ".bash": "Shell",
+                    ".zsh": "Shell", ".sql": "SQL"}
 OTHER_LANGUAGES = {".kt": "Kotlin", ".go": "Go", ".rs": "Rust", ".c": "C/C++", ".cpp": "C/C++",
                    ".cs": "C#", ".rb": "Ruby", ".php": "PHP", ".swift": "Swift", ".scala": "Scala",
                    ".dart": "Dart", ".m": "Objective-C", ".h": "C/C++", ".hpp": "C/C++", ".cc": "C/C++",
@@ -226,7 +230,8 @@ def scan(
     python = PythonAnalyzer()
     javascript = JavaScriptAnalyzer()
     analyzers: dict[str, SourceAnalyzer] = {
-        "Python": python, "JavaScript": javascript, "TypeScript": javascript, "Java": JavaAnalyzer()}
+        "Python": python, "JavaScript": javascript, "TypeScript": javascript, "Java": JavaAnalyzer(),
+        "Shell": ShellAnalyzer(), "SQL": SqlAnalyzer()}
 
     if target is not None:
         if not target.exists():
@@ -247,6 +252,8 @@ def scan(
             if dependencies.is_manifest(path.name):
                 _read_manifest(path, relative, coverage)
             language = SOURCE_LANGUAGES.get(suffix) or shebang_language(path)
+            if path.name == "Dockerfile" or suffix == ".dockerfile":
+                language = "Shell"
             container = "notebook" if suffix == ".ipynb" else "composant" if suffix in COMPONENT_SUFFIXES else None
             if suffix in OTHER_LANGUAGES:
                 other = OTHER_LANGUAGES[suffix]
@@ -255,6 +262,16 @@ def scan(
                 size = path.stat().st_size
                 is_config = suffix in text_analyzer.CONFIG_SUFFIXES or path.name.lower() in text_analyzer.CONFIG_NAMES
                 if language is None and container is None and suffix not in PKI_SUFFIXES:
+                    with path.open("rb") as handle:
+                        compiled = binary.is_binary(handle.read(4))
+                    if compiled:
+                        coverage.unsupported["programme compilé"] = coverage.unsupported.get("programme compilé", 0) + 1
+                        if size <= binary.MAX_BYTES:
+                            found_inside = binary.find(path.read_bytes(), relative)
+                            findings += [evaluate(a, config, strict_pqc) for a in found_inside]
+                        else:
+                            coverage.skipped.append(f"{relative} (programme compilé trop volumineux)")
+                        continue
                     # Autres fichiers : clés privées écrites en clair et réglages TLS.
                     if size <= MAX_TEXT_BYTES:
                         data = path.read_bytes()
@@ -316,6 +333,10 @@ def scan(
                 coverage.notes.append(
                     f"{relative} : analyse de contexte limitée (fichier très volumineux ou imbriqué)")
             assets = analysis.assets + text_analyzer.embedded_keys(content, relative)
+            if language == "Shell" and (is_config or path.name == "Dockerfile"):
+                assets += text_analyzer.configuration(content, relative)
+            if language == "Python" and container is None:
+                assets += hardcoded.find(content, relative) + cloud.find(content, relative)
             if learned and language == "Python" and container is None:
                 doubted = {a.line for a in analysis.assets if a.algorithm == "unknown"}
                 recalled += learned_module.find(content, relative, learned, doubted)

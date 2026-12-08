@@ -22,6 +22,7 @@ from typing import Any
 
 import yaml
 
+from .analyzers.pyast import dotted, imports, parse
 from .models import Asset
 
 FILE_NAME = "cbom-learned.yml"
@@ -83,13 +84,6 @@ def save(path: Path, entries: list[Entry]) -> None:
 
 
 # ── lecture du code ─────────────────────────────────────────────────────────
-def _parse(content: str) -> ast.Module | None:
-    try:
-        return ast.parse(content)
-    except (SyntaxError, ValueError, RecursionError, MemoryError):
-        return None
-
-
 def functions(tree: ast.AST, prefix: str = "") -> Iterator[tuple[str, ast.FunctionDef | ast.AsyncFunctionDef]]:
     """(nom qualifié, nœud) de chaque fonction et méthode."""
     for node in ast.iter_child_nodes(tree):
@@ -105,29 +99,6 @@ def _fingerprint(node: ast.AST) -> str:
     return hashlib.sha256(ast.dump(node).encode()).hexdigest()[:16]
 
 
-def _imports(tree: ast.Module) -> dict[str, str]:
-    names: dict[str, str] = {}
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            for alias in node.names:
-                top = alias.name.split(".")[0]  # « import a.b » ne lie que « a »
-                names[alias.asname or top] = alias.name if alias.asname else top
-        elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
-            for alias in node.names:
-                names[alias.asname or alias.name] = f"{node.module}.{alias.name}"
-    return names
-
-
-def _dotted(node: ast.expr, names: dict[str, str]) -> str | None:
-    parts: list[str] = []
-    while isinstance(node, ast.Attribute):
-        parts.append(node.attr)
-        node = node.value
-    if not isinstance(node, ast.Name) or node.id not in names:
-        return None
-    return ".".join([names[node.id], *reversed(parts)])
-
-
 def _matches(called: str, target: str) -> bool:
     """« lib.protect » correspond à « lib._impl:protect » : mêmes paquet et fonction (réexports)."""
     module, _, function = target.partition(":")
@@ -141,7 +112,7 @@ def find(content: str, path: str, entries: list[Entry], unresolved: set[int]) ->
     active = [e for e in entries if e.status != "rejected"]
     wanted = [e for e in active if (e.kind == "library" and e.target.split(".")[0].split(":")[0] in content)
               or (e.kind == "function" and e.target.partition(":")[0] == path)]
-    tree = _parse(content) if wanted else None
+    tree = parse(content) if wanted else None
     if tree is None:
         return []
     lines = content.split("\n")
@@ -154,9 +125,9 @@ def find(content: str, path: str, entries: list[Entry], unresolved: set[int]) ->
             confidence="medium" if trusted else "low", context=f"learned:{entry.target}:{entry.algorithm}"
             if entry.kind == "library" else " ".join(lines[line - 1].split())[:300]))
 
-    names = _imports(tree)
+    names = imports(tree)
     calls = [(node.lineno, called) for node in ast.walk(tree)
-             if isinstance(node, ast.Call) and (called := _dotted(node.func, names)) is not None]
+             if isinstance(node, ast.Call) and (called := dotted(node.func, names)) is not None]
     defined = dict(functions(tree))
     for entry in wanted:
         if entry.kind == "library":
@@ -184,7 +155,9 @@ def learn(target: Path, observations: list[tuple[Asset, dict[str, Any]]], entrie
     sources: dict[str, dict[str, ast.FunctionDef | ast.AsyncFunctionDef]] = {}
     for asset, event in observations:
         # Ce que font les tests eux-mêmes n'apprend rien sur le projet.
-        if asset.algorithm == "unknown" or _TEST_FILE.search(asset.path) or len(entries) + len(new) >= MAX_ENTRIES:
+        if len(entries) + len(new) >= MAX_ENTRIES:
+            break
+        if asset.algorithm in {"unknown", "nonce-reuse"} or _TEST_FILE.search(asset.path):
             continue
         module, _, function = str(event.get("via", "")).partition(":")
         code = ""
@@ -199,7 +172,7 @@ def learn(target: Path, observations: list[tuple[Asset, dict[str, Any]]], entrie
                 continue
             if asset.path not in sources:
                 file = target / asset.path
-                tree = _parse(file.read_text(encoding="utf-8", errors="replace")) if file.is_file() else None
+                tree = parse(file.read_text(encoding="utf-8", errors="replace")) if file.is_file() else None
                 sources[asset.path] = dict(functions(tree)) if tree else {}
             node = sources[asset.path].get(function)
             if node is None:

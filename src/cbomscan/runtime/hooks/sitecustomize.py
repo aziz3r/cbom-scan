@@ -177,8 +177,58 @@ def _install_stdlib():
         _wrap(ssl.SSLContext, name, observe_tls)
 
 
+_SALT = os.urandom(16)
+_nonces = {}  # empreinte de (clé, nonce) -> empreinte du message ; jamais écrites
+
+
+def _digest(*parts):
+    import hashlib
+
+    state = hashlib.blake2b(key=_SALT)  # blake2b n'est pas observé comme un usage du projet
+    for part in parts:
+        data = bytes(part)
+        state.update(len(data).to_bytes(8, "big") + data)
+    return state.digest()
+
+
+def _watch_nonces(module, name):
+    """Signaler une même clé et un même nonce employés pour deux messages différents."""
+    original = getattr(module, name, None)
+    if original is None:
+        return
+
+    class Watched:
+        def __init__(self, key, *args, **kwargs):
+            self._inner = original(key, *args, **kwargs)
+            self._key = _digest(key)
+
+        def encrypt(self, nonce, data, associated_data):
+            result = self._inner.encrypt(nonce, data, associated_data)
+            try:
+                place = _digest(self._key, nonce)
+                message = _digest(data, associated_data or b"")
+                if _nonces.setdefault(place, message) != message:
+                    _record(f"{name}.encrypt", "nonce-reuse")
+            except Exception:
+                pass
+            return result
+
+        def __getattr__(self, attribute):
+            return getattr(self._inner, attribute)
+
+    for attribute in ("generate_key",):
+        if hasattr(original, attribute):
+            setattr(Watched, attribute, staticmethod(getattr(original, attribute)))
+    Watched.__name__ = Watched.__qualname__ = name
+    setattr(module, name, Watched)
+
+
 def _install_cryptography(module):
     name = module.__name__
+    if name.endswith("ciphers.aead"):
+        for cipher in ("AESGCM", "AESCCM", "AESOCB3", "ChaCha20Poly1305"):
+            _watch_nonces(module, cipher)
+        return
     if name.endswith("asymmetric.rsa"):
         _wrap(module, "generate_private_key", lambda a, k, r: _record(
             "rsa.generate_private_key", "RSA", key_size=r.key_size))

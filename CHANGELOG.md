@@ -18,6 +18,12 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
   bloquantes. Options `--no-explore` et `--explore-seconds`.
 - **Base apprise** (`cbom-learned.yml`) : les algorithmes révélés par l'exécution sont
   retenus et signalés ensuite (`GN003`, non bloquant tant qu'il n'est pas confirmé).
+- **Scripts shell, Dockerfile et SQL** analysés (commandes et appels de fonctions).
+- **Clés écrites en dur** (`CR019`, `RV009` dans les tests) et **nonce répété** observé à
+  l'exécution (`CR018`), en Python. Ces règles peuvent faire apparaître de nouvelles alertes
+  bloquantes sur un projet existant.
+- Appels à AWS, Azure, Google KMS et PKCS#11 (Python) ; signatures dans les programmes
+  compilés (`GN004`, non bloquant).
 - Options `--execute`, `--static-only`, `--sandbox`, `--no-sandbox`, `--execute-timeout` ;
   entrées `execute` et `test-command` de l'action GitHub.
 

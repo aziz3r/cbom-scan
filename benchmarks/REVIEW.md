@@ -230,3 +230,18 @@ PyJWT, en ne lançant qu'un fichier de tests pour laisser des lignes non exécut
 un `if`, clés réelles, dictionnaires attendus) ont été faites en lisant ces mêmes
 lignes. Les clés étant tirées au hasard, le résultat peut varier d'un lancement à
 l'autre. Les lignes des fichiers de test ne sont pas comptées.
+
+## 10. Shell, SQL, clés en dur, programmes compilés
+
+Essayés sur des fichiers déjà présents sur la machine, relecture par l'auteur :
+
+- shell : 56 scripts, 21 signalements ; les 12 relus sont exacts (scripts de génération
+  de clés d'essai) ;
+- SQL : **un seul fichier disponible** : non mesuré ;
+- clés en dur : 398 fichiers Python de bibliothèques, 74 signalements, tous dans des
+  tests ; aucun projet applicatif essayé ;
+- programmes compilés : `libcrypto` et `libssl` signalées, `ls`, `cat`, `git` non ;
+  AES n'est pas reconnu dans `libcrypto` sur cette machine (arm64) ;
+- services de clés : **exemples seulement**.
+
+Les oublis n'ont été mesurés pour aucun de ces ajouts.

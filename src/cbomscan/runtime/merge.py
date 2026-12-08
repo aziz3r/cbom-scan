@@ -61,6 +61,8 @@ def to_asset(event: dict[str, Any]) -> Asset | None:
     if isinstance(curve, str):
         curve, bits = NODE_CURVES.get(curve.lower(), (curve, size))
         common["curve"], size = curve, bits
+    if raw == "nonce-reuse":
+        return Asset("nonce-reuse", usage="encryption", **common)
     if raw == "PBKDF2":
         digest = hash_name(str(event.get("hash", "")))
         iterations = event.get("iterations")

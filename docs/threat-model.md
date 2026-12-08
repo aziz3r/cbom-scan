@@ -91,9 +91,10 @@ cette limite en récupérant le code de la PR.
   bcrypt, argon2. Java : JCA/JCE, commons-codec, Guava. La couverture de chacune
   est partielle ;
 - les configurations autres que les directives TLS reconnues (Kubernetes, Terraform en détail),
-  les images de conteneurs, les HSM et les services cloud ;
-- la qualité de l'emploi : réutilisation de nonce, gestion et rotation des clés,
-  canaux auxiliaires ;
+  les images de conteneurs, la configuration réelle des HSM et des services cloud (seuls
+  les appels Python reconnus sont lus), l'intérieur des programmes compilés (indices seulement) ;
+- la qualité de l'emploi : rotation et stockage des clés, canaux auxiliaires. Le nonce répété
+  n'est détecté qu'à l'exécution, en Python, au sein d'un même processus ;
 - les suites TLS 1.3 (seule la suite négociée est relevée) et les suites
   absentes de la liste testée ;
 - le groupe d'échange TLS : seul le groupe négocié avec l'OpenSSL local est lu,

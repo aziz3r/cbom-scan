@@ -45,6 +45,7 @@ def proofs(data):
     return {(f["algorithm"], f["proof"]) for f in data["findings"]}
 
 
+@pytest.mark.skipif(sys.version_info < (3, 12), reason="les lignes exécutées ne sont notées qu'à partir de Python 3.12")
 def test_each_result_says_what_it_rests_on(write, tmp_path):
     command = f"{shlex.quote(sys.executable)} test_app.py"
     outcome, data = report(project(write, tmp_path), tmp_path, "--execute", command, "--no-sandbox")

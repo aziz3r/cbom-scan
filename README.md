@@ -74,7 +74,7 @@ tests n'ont pas touché.
 |---|---|
 | observé à l'exécution | l'appel a eu lieu, avec cet algorithme |
 | lu, ligne exécutée | la ligne a tourné, mais l'appel n'est pas surveillé (Python) |
-| lu, jamais exécuté | écrit dans le code, aucun test ne l'a parcouru (Python) |
+| lu, jamais exécuté | écrit dans le code, aucun test ne l'a parcouru (Python 3.12+) |
 | lu seulement | impossible de savoir si le code a tourné |
 
 Le verdict reste **« avec réserves »** si rien n'a pu être exécuté (pas de test, Docker
@@ -257,7 +257,16 @@ commentaires et phrases.
 - Le verdict reste **validé avec réserves**.
 - Pour la couper : `disabled_rules: [GN001]`.
 
-Les autres types de fichiers (SQL, scripts shell…) ne sont pas fouillés.
+### Au-delà du code applicatif
+
+| Contenu | Ce qui est vu | Limite |
+|---|---|---|
+| Scripts shell, `RUN` des Dockerfile | commandes et options : `openssl`, `curl -k`, `wget`, `git`, `ssh-keygen`, `md5sum` | commandes construites à l'exécution |
+| SQL | fonctions MySQL, pgcrypto, SQL Server (`MD5()`, `HASHBYTES`, `gen_salt`…) | essayé surtout sur des exemples |
+| Clés écrites en dur (Python) | clé littérale passée à un chiffrement, un HMAC ou un JWT ; sa valeur n'est jamais conservée | les clés passées par plusieurs fonctions |
+| Nonce répété (à l'exécution, Python) | même clé et même nonce pour deux messages différents (AES-GCM, CCM, OCB, ChaCha20-Poly1305) | d'un lancement ou d'un serveur à l'autre ; les autres API |
+| AWS, Azure, Google KMS, PKCS#11 (Python) | l'algorithme demandé dans le code | la configuration réelle chez le fournisseur ; essayé seulement sur des exemples |
+| Programmes compilés | symboles et tables connus (`GN004`, jamais bloquant) | un indice seulement : code dépouillé ou obscurci invisible |
 
 ### Exceptions
 
