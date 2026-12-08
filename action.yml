@@ -10,6 +10,9 @@ inputs:
   min-score:
     description: "Score d'hygiène minimal (facultatif)"
     default: ""
+  fail-on-incomplete:
+    description: "Bloquer aussi quand une partie du projet n'a pas pu être analysée"
+    default: "false"
   comment:
     description: "Publier ou mettre à jour un commentaire sur la Pull Request"
     default: "true"
@@ -53,6 +56,7 @@ runs:
         SCAN_PATH: ${{ inputs.path }}
         STRICT_PQC: ${{ inputs.strict-pqc }}
         MIN_SCORE: ${{ inputs.min-score }}
+        FAIL_ON_INCOMPLETE: ${{ inputs.fail-on-incomplete }}
         BASE_SHA: ${{ github.event.pull_request.base.sha }}
         REPORT_DIR: ${{ runner.temp }}/cbom-reports
         ACTION_PATH: ${{ github.action_path }}

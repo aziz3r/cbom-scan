@@ -20,11 +20,36 @@ class Hasher:
 
 
 def apply(factory, data):
-    return factory(data)  # expect: MD5
+    return factory(data)
 
 
-apply(hashlib.md5, b"a")
+apply(hashlib.md5, b"a")  # expect: MD5
 
 __import__("hashlib").md5(b"a")  # expect: MD5
 
 exec("import hashlib; hashlib.md5(b'a')")  # expect: MD5
+
+
+# ── Cas toujours hors de portée (ou presque) ────────────────────────────────
+getattr(hashlib, "m" + "d5")(b"a")  # expect: MD5
+
+
+def pick():
+    return hashlib.md5
+
+
+pick()(b"a")  # expect: MD5
+
+[hashlib.md5][0](b"a")  # expect: MD5
+
+
+class Settings:
+    pass
+
+
+settings = Settings()
+settings.hasher = hashlib.md5
+settings.hasher(b"a")  # expect: MD5
+
+for digest in (hashlib.md5,):
+    digest(b"a")  # expect: MD5

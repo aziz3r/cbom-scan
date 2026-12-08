@@ -16,7 +16,7 @@ FORMAT = 1
 
 # cbom-scan: ignore[CR001] reason="identifiant de cache" until=2027-06-30
 _SUPPRESS_RE = re.compile(
-    r"#\s*cbom-scan:\s*ignore\[(?P<rules>[A-Z]{2}\d{3}(?:\s*,\s*[A-Z]{2}\d{3})*)\]"
+    r"(?:#|//|/\*)\s*cbom-scan:\s*ignore\[(?P<rules>[A-Z]{2}\d{3}(?:\s*,\s*[A-Z]{2}\d{3})*)\]"
     r"(?:\s+reason=\"(?P<reason>[^\"]*)\")?"
     r"(?:\s+until=(?P<until>\d{4}-\d{2}-\d{2}))?"
 )
@@ -76,7 +76,7 @@ def apply_suppressions(findings: list[Finding], lines: list[str], today: dt.date
         candidates = []
         if 0 <= index < len(lines):
             candidates.append(lines[index])
-        if 0 < index <= len(lines) and lines[index - 1].lstrip().startswith("#"):
+        if 0 < index <= len(lines) and lines[index - 1].lstrip().startswith(("#", "//", "/*")):
             candidates.append(lines[index - 1])
         for candidate in candidates:
             match = _SUPPRESS_RE.search(candidate)

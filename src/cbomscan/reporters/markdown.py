@@ -6,7 +6,7 @@ import re
 
 from ..models import Finding, Severity
 from ..scanner import ScanResult
-from .common import clean, coverage_warnings, location, score_text
+from .common import clean, coverage_warnings, files_summary, location, score_text
 
 MARKER = "<!-- cbom-scan-report -->"
 MAX_ROWS = 30
@@ -33,8 +33,11 @@ def _rows(findings: list[Finding]) -> list[str]:
 
 def render(result: ScanResult) -> str:
     lines = [MARKER]
-    if result.gate.passed:
+    if result.verdict == "passed":
         lines.append("## ✅ Contrôle cryptographique réussi")
+    elif result.verdict == "partial":
+        lines.append("## ⚠️ Contrôle cryptographique réussi avec réserves")
+        lines.append(f"**Non vu par l'analyse :** {' ; '.join(result.gaps)}.")
     else:
         lines.append("## ❌ Échec du contrôle cryptographique")
         lines.append(f"**Motif :** {' ; '.join(result.gate.reasons)}.")
@@ -74,10 +77,15 @@ def render(result: ScanResult) -> str:
         lines += ["", f"> Autorisé à fusionner ne veut pas dire prêt pour le post-quantique : "
                       f"{quantum} usage(s) restent vulnérables."]
 
+    blind = result.coverage.blind_spots
+    if blind:
+        lines += ["", f"### Zones aveugles à relire : {len(blind)}", ""]
+        lines += [f"- {escape(f'{b.path}:{b.line}')} : {escape(b.reason)}" for b in blind[:10]]
+        if len(blind) > 10:
+            lines.append(f"- … {len(blind) - 10} autre(s) dans le rapport complet")
+
     notes = coverage_warnings(result)
-    lines += ["", "<details><summary>Couverture de l'analyse</summary>", "",
-              f"{result.coverage.python_files} fichier(s) Python, "
-              f"{result.coverage.pki_files} fichier(s) de certificats ou de clés.", ""]
+    lines += ["", "<details><summary>Couverture de l'analyse</summary>", "", f"{files_summary(result)}.", ""]
     lines += [f"- {escape(n)}" for n in notes[:20]]
     lines += ["", "L'analyse statique ne voit pas la cryptographie construite à l'exécution.",
               "</details>", "", "Le fichier `cbom.json` complet est joint aux artefacts de la build.", ""]

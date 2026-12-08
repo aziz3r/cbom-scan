@@ -4,8 +4,8 @@ build-backend = "hatchling.build"
 
 [project]
 name = "cbom-scan"
-version = "1.1.0"
-description = "Inventaire cryptographique (CBOM CycloneDX 1.6), préparation post-quantique et contrôle de Pull Request"
+version = "1.2.0"
+description = "Inventaire cryptographique (CBOM CycloneDX 1.6) de projets Python, JavaScript, TypeScript et Java, préparation post-quantique et contrôle de Pull Request"
 readme = "README.md"
 requires-python = ">=3.11"
 license = "Apache-2.0"
@@ -13,6 +13,9 @@ license-files = ["LICENSE"]
 dependencies = [
   "tree-sitter>=0.25,<0.28",
   "tree-sitter-python>=0.25,<0.26",
+  "tree-sitter-javascript>=0.25,<0.26",
+  "tree-sitter-typescript>=0.23,<0.24",
+  "tree-sitter-java>=0.23,<0.24",
   "cryptography>=48",
   "cyclonedx-python-lib[json-validation]>=11,<12",
   "typer>=0.20",
@@ -32,7 +35,7 @@ packages = ["src/cbomscan"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["tests"]
+pythonpath = ["src", "tests"]
 
 [tool.coverage.run]
 branch = true
@@ -71,5 +74,5 @@ files = ["src/cbomscan"]
 exclude = []
 
 [[tool.mypy.overrides]]
-module = ["tree_sitter_python", "tree_sitter", "cyclonedx.*"]
+module = ["tree_sitter_python", "tree_sitter_javascript", "tree_sitter_typescript", "tree_sitter_java", "tree_sitter", "cyclonedx.*"]
 ignore_missing_imports = true

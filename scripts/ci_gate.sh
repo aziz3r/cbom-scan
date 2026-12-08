@@ -2,7 +2,7 @@
 # Contrôle de Pull Request : compare la tête à la branche de base.
 #
 # Variables : SCAN_PATH (défaut "."), BASE_SHA, REPORT_DIR (défaut cbom-reports),
-#             STRICT_PQC (true/false), MIN_SCORE
+#             STRICT_PQC (true/false), MIN_SCORE, FAIL_ON_INCOMPLETE (true/false)
 #
 # Sécurité : la baseline ET la configuration viennent de la branche de base. Une
 # Pull Request ne peut donc ni se créer une baseline, ni exclure ses fichiers.
@@ -13,6 +13,7 @@ REPORT_DIR="${REPORT_DIR:-cbom-reports}"
 BASE_SHA="${BASE_SHA:-}"
 STRICT_PQC="${STRICT_PQC:-false}"
 MIN_SCORE="${MIN_SCORE:-}"
+FAIL_ON_INCOMPLETE="${FAIL_ON_INCOMPLETE:-false}"
 
 die() { echo "cbom-scan : $*" >&2; exit 2; }
 
@@ -27,6 +28,7 @@ mkdir -p "$REPORT_DIR" || die "impossible de créer $REPORT_DIR"
 options=()
 [ "$STRICT_PQC" = "true" ] && options+=(--strict-pqc)
 [ -n "$MIN_SCORE" ] && options+=(--min-score "$MIN_SCORE")
+[ "$FAIL_ON_INCOMPLETE" = "true" ] && head_only=(--fail-on-incomplete) || head_only=()
 
 work=""
 cleanup() {
@@ -60,7 +62,7 @@ if [ -n "$BASE_SHA" ]; then
   fi
 fi
 
-cbom-scan "$SCAN_PATH" ${options[@]+"${options[@]}"} \
+cbom-scan "$SCAN_PATH" ${options[@]+"${options[@]}"} ${head_only[@]+"${head_only[@]}"} \
   --cbom "$REPORT_DIR/cbom.json" \
   --sarif "$REPORT_DIR/cbom.sarif" \
   --markdown "$REPORT_DIR/comment.md" \

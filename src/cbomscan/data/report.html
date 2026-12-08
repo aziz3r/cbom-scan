@@ -81,6 +81,11 @@ button:disabled{opacity:.55;cursor:default}
   var data = JSON.parse(document.getElementById("data").textContent);
   var state = { scenario: 0, tab: 0, all: true };
   var QUANTUM = { vulnerable: "vulnérable", resistant: "résistant", hybrid: "hybride", unknown: "inconnu", "not-applicable": "sans objet" };
+  var VERDICT = { passed: ["CI : VALIDÉ", "ok"], partial: ["CI : VALIDÉ AVEC RÉSERVES", "quantum"], blocked: ["CI : BLOQUÉ", "critical"] };
+  function files(c) {
+    return Object.keys(c.languages).sort().map(function (k) { return c.languages[k] + " fichier(s) " + k; })
+      .concat([c.pki_files + " certificat(s) ou clé(s)"]).join(", ");
+  }
   var TABS = ["Terminal CLI", "Pull Request GitHub", "Fichier cbom.json"];
 
   // Tout texte venant du dépôt analysé passe par textContent, jamais innerHTML.
@@ -124,9 +129,10 @@ button:disabled{opacity:.55;cursor:default}
       el("div", { class: "scores" }, [scoreCard("Hygiène actuelle", r.scores.hygiene), scoreCard("Préparation post-quantique", r.scores.pqc_readiness)]),
       el("div", { class: "gate" }, [
         el("p", { class: "muted", text: n("critical") + " critique(s), " + n("high") + " élevée(s), " + n("medium") + " moyenne(s), " + n("quantum") + " alerte(s) PQC, " + n("review") + " à vérifier" }),
-        badge(r.gate.passed ? "CI : VALIDÉ" : "CI : BLOQUÉ", r.gate.passed ? "ok" : "critical")
+        badge(VERDICT[r.gate.verdict][0], VERDICT[r.gate.verdict][1])
       ]),
-      r.gate.passed ? el("p", { class: "muted small", text: "Aucune violation bloquante. Cela ne prouve pas que le projet est conforme ou prêt pour le post-quantique." })
+      r.gate.verdict === "partial" ? el("p", { class: "small", style: "color:var(--quantum)", text: "Aucune violation dans ce qui a été lu, mais l'analyse n'a pas tout vu : " + r.gate.gaps.join(" ; ") + "." })
+      : r.gate.passed ? el("p", { class: "muted small", text: "Aucune violation dans ce qui a été analysé. Cela ne prouve pas que le projet est sûr, conforme ou prêt pour le post-quantique." })
                     : el("p", { class: "muted small", text: "Motif : " + r.gate.reasons.join(" ; ") })
     );
   }
@@ -147,13 +153,14 @@ button:disabled{opacity:.55;cursor:default}
                       el("p", { class: "small", text: "Quantique : " + QUANTUM[f.quantum] + (f.priority ? " · priorité " + f.priority : "") })])
       ]);
     });
-    var warnings = r.coverage.notes.concat(r.coverage.network_errors);
+    var warnings = r.coverage.blind_spots.map(function (b) { return "Zone aveugle " + b.path + ":" + b.line + " : " + b.reason; })
+      .concat(r.coverage.notes, r.coverage.network_errors);
     return [
       el("p", { class: "command mono", text: "$ " + s.command }),
       filter,
       el("div", { class: "scroll" }, [el("table", {}, [el("thead", {}, [head]), el("tbody", {}, rows)])]),
       rows.length ? null : el("p", { class: "muted", text: r.findings.length ? "Tous les actifs sont masqués par le filtre." : "Aucun actif cryptographique reconnu. Cela ne prouve pas qu'il n'y en a aucun." }),
-      el("p", { class: "muted small", style: "margin-top:12px", text: r.coverage.python_files + " fichier(s) Python, " + r.coverage.pki_files + " certificat(s) ou clé(s), " + r.duration_seconds + " s" }),
+      el("p", { class: "muted small", style: "margin-top:12px", text: files(r.coverage) + ", " + r.duration_seconds + " s" }),
       warnings.length ? el("ul", { class: "muted small" }, warnings.map(function (w) { return el("li", { text: w }); })) : null
     ];
   }
@@ -233,7 +240,7 @@ button:disabled{opacity:.55;cursor:default}
           state.scenario = 0;
           render();
           var c = result.report.coverage;
-          status("Analyse terminée : " + c.python_files + " fichier(s) Python, " + c.pki_files + " certificat(s) ou clé(s).", false);
+          status("Analyse terminée : " + files(c) + ".", false);
         })
         .catch(function (error) { data.scenarios = []; render(); status(error.message, true); })
         .finally(function () { $("run").disabled = false; });

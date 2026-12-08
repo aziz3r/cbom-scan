@@ -1,12 +1,13 @@
 # cbom-scan
 
-**Inventaire cryptographique et préparation post-quantique pour les projets Python.**
+**Inventaire cryptographique et préparation post-quantique pour les projets Python, JavaScript, TypeScript et Java.**
 
 `cbom-scan` répond à trois questions : *où* la cryptographie est-elle utilisée ?
 *qu'est-ce qui* est faible aujourd'hui ou vulnérable demain ? et *cette Pull
 Request* ajoute-t-elle un problème ?
 
-- Analyse du code par arbre syntaxique, avec résolution des alias d'import et des constantes simples
+- Analyse du code par arbre syntaxique (Python, JavaScript, TypeScript, Java), avec résolution des imports et des constantes
+- Verdict à trois niveaux : bloqué, **validé avec réserves** (les zones non vues sont listées), validé
 - Certificats et clés du dépôt, inspection TLS facultative d'un serveur
 - **CBOM CycloneDX 1.6**, validé contre le schéma officiel avant écriture
 - Deux axes séparés : sécurité actuelle et exposition quantique
@@ -18,7 +19,7 @@ Request* ajoute-t-elle un problème ?
 
 ## Installation
 
-Python 3.11 ou plus récent.
+Python 3.11 ou plus récent (pour exécuter l'outil, quel que soit le langage analysé).
 
 ```bash
 python3.12 -m venv .venv
@@ -86,17 +87,34 @@ connecter : arrêtez-la après usage et ne l'exposez jamais sur un réseau
 | `--write-baseline F` puis `--baseline F` | Accepter la dette actuelle, bloquer la nouvelle |
 | `--strict-pqc` | Bloquer aussi les usages vulnérables au quantique |
 | `--min-score N` | Seuil d'hygiène facultatif, appliqué à tout le dépôt |
+| `--fail-on-incomplete` | Bloquer aussi quand une partie du projet n'a pas pu être analysée |
 | `--config F` / `--no-config` | Configuration ([exemple](.cbomscan.example.yml)) |
 | `--exclude MOTIF`, `--hide-ok` | Filtrage |
 
 | Code de sortie | Signification |
 |--:|---|
-| 0 | Validé |
+| 0 | Validé, ou validé avec réserves |
 | 1 | Bloqué par la politique |
 | 2 | Analyse impossible, ou analyse réseau incomplète sans autre violation |
 
-Un fichier avec une erreur de syntaxe, trop gros ou écrit dans un autre langage
-est signalé dans la couverture, mais ne change pas le code de sortie.
+### Ce que « validé » veut dire
+
+Aucun analyseur ne peut prouver qu'un projet est sûr. Un fichier illisible en
+partie, trop gros, minifié, écrit dans un autre langage, un `exec` sur une chaîne
+inconnue ou une bibliothèque non prise en charge donnent le verdict **validé avec
+réserves**, avec la liste. Le code de sortie reste 0, sauf avec
+`--fail-on-incomplete` (ou `fail_on_incomplete: true`).
+
+### Langages et bibliothèques reconnus
+
+| Langage | Reconnu |
+|---|---|
+| Python | `hashlib`, `hmac`, `ssl`, `cryptography`, PyCryptodome, pyOpenSSL, PyJWT, python-jose, `requests`, `httpx`, bcrypt, argon2 |
+| JavaScript, TypeScript | `crypto` de Node, Web Crypto (`subtle`), options TLS, `jsonwebtoken`, CryptoJS, bcrypt, argon2 |
+| Java | JCA/JCE (`MessageDigest`, `Cipher`, `KeyPairGenerator`, `Signature`, `Mac`, `SSLContext`…), TrustManager et HostnameVerifier permissifs, commons-codec, Guava |
+
+La reconnaissance Python est la plus mûre. JavaScript et Java n'ont été mesurés
+que sur quatre bibliothèques ; TypeScript seulement sur des exemples.
 
 ### Exceptions
 
@@ -141,7 +159,7 @@ l'utilisateur du conteneur (UID 10001).
 ```mermaid
 flowchart LR
   subgraph Sources
-    A[Code Python]
+    A[Code Python, JS/TS, Java]
     B[Certificats et clés]
     C[Serveur TLS facultatif]
   end
@@ -168,7 +186,8 @@ Les gravités et les recommandations sont dans
 
 ```
 src/cbomscan/
-  analyzers/    python_analyzer.py, pyresolve.py, pki.py, tls.py
+  analyzers/    python_analyzer.py, pyresolve.py, javascript_analyzer.py,
+                java_analyzer.py, common.py, pki.py, tls.py
   reporters/    terminal, cbom, sarif, markdown, html
   data/         rules.yaml, algorithms.yaml, report.html
   policy.py     scoring.py     baseline.py     scanner.py     cli.py
@@ -176,34 +195,36 @@ src/cbomscan/
 
 ## Mesures
 
-Médiane de 3 analyses sur un Mac ARM, aux commits figés ([détails](benchmarks/RESULTS.md)) :
+Médiane de 3 analyses sur un Mac ARM **alors chargé**, aux commits figés
+([détails](benchmarks/RESULTS.md)). Les temps sur une machine au repos sont plus bas.
 
 | Dépôt | Fichiers Python | Certificats et clés | Analyse |
 |---|--:|--:|--:|
-| Flask | 83 | 0 | 0,41 s |
-| PyJWT | 26 | 9 | 0,27 s |
-| Paramiko | 70 | 26 | 0,69 s |
-| PyCryptodome | 264 | 246 | 2,79 s |
-| cryptography | 245 | 1 338 | 3,59 s |
-| Django | 2 943 | 0 | 15,55 s |
+| PyJWT | 26 | 9 | 0,31 s |
+| Flask | 83 | 0 | 0,50 s |
+| Paramiko | 70 | 26 | 0,80 s |
+| PyCryptodome | 264 | 246 | 3,34 s |
+| cryptography | 245 | 1 338 | 4,53 s |
+| Django | 2 943 | 0 | 22,07 s |
 
-La génération et la validation du CBOM s'ajoutent à ce temps (jusqu'à 7 s pour
-1 338 fichiers de clés). Le temps est **linéaire** : des tests le vérifient sur des
-fichiers conçus pour ralentir l'analyse.
+La génération et la validation du CBOM s'ajoutent à ce temps (jusqu'à 8 s pour
+1 338 fichiers de clés). Le temps est **linéaire** : des tests le vérifient, dans les
+quatre langages, sur des fichiers conçus pour ralentir l'analyse.
 
 **Qualité** ([méthode, réserves et limites](benchmarks/REVIEW.md)) :
 
-- **424 tests, couverture de 95 %** (lignes et branches), `ruff` et `mypy --strict`
-  sans erreur. Les tests incluent des propriétés générées automatiquement, des
-  réécritures d'un même appel de huit façons, et un verdict figé pour chaque API reconnue ;
-- **rappel mesuré contre un détecteur de référence indépendant**, sur 8 dépôts réels :
-  93,7 % brut (2 930 sur 3 127), 94,6 % après retrait du bruit du détecteur, et
-  99,4 % hors du motif « instance `PyJWT()` », qui est une limite connue. Cette
-  classification est de ma main ;
-- **précision** : sur 60 alertes tirées au hasard, l'algorithme annoncé est exact
-  dans les 60 cas, et 4 gravités étaient contestables (de l'ordre de 93 % de
-  gravités justes). Elles ont été corrigées *après* avoir vu l'échantillon ;
-- le corpus annoté donne 100 % de précision et 85,1 % de rappel, mais il a le même
+- **564 tests, couverture de 94 %** (lignes et branches), `ruff` et `mypy --strict`
+  sans erreur ;
+- **Python, rappel sur 8 dépôts réels** contre un détecteur de référence indépendant :
+  98,5 % (3 080 sur 3 127). Une bonne part du progrès depuis la 1.1 vient d'un motif
+  propre aux tests de PyJWT ;
+- **Python, précision** (mesurée en 1.1, non refaite) : sur 60 alertes tirées au hasard,
+  l'algorithme annoncé était exact dans les 60 cas et 4 gravités étaient contestables ;
+- **JavaScript et Java, sur 4 dépôts réels** : rappel de 70,7 % brut (la première
+  mesure était de 5 %), 99 à 100 % sur trois dépôts. Le quatrième s'importe par
+  `require('../')`, que l'outil ne résout pas. Ce sont des bibliothèques, et les
+  corrections ont été faites en les regardant. **TypeScript n'est pas mesuré** ;
+- le corpus annoté donne 100 % de précision et 93,1 % de rappel, mais il a le même
   auteur que l'outil : il sert aux non-régressions.
 
 ## Positionnement
@@ -236,8 +257,9 @@ API ou d'une règle, et [CHANGELOG.md](CHANGELOG.md). Pour signaler une vulnéra
 
 ## Pistes d'évolution
 
-TypeScript et Java, fichiers de configuration serveur, suivi du type des objets
-(instances comme `PyJWT()`), dépendances verrouillées, comparaison chiffrée avec CBOMkit.
+Mesure sur des applications JavaScript, TypeScript et Java, suivi des valeurs entre fonctions et
+fichiers, Go et C#, fichiers de configuration serveur, dépendances verrouillées,
+comparaison chiffrée avec CBOMkit.
 
 ## Licence
 

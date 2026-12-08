@@ -1,7 +1,7 @@
 # Évaluation de la qualité
 
 Ce document dit **ce qui a été mesuré, comment, et ce qui ne l'a pas été**. Les
-chiffres viennent des exécutions de la version 1.1.0 ; les commandes pour les
+chiffres viennent des exécutions de la version 1.2.0 ; les commandes pour les
 refaire sont indiquées.
 
 Ni le corpus ni la relecture n'ont été produits par une personne indépendante de
@@ -15,16 +15,20 @@ python benchmarks/evaluate_corpus.py
 
 | Périmètre | Détections attendues | Précision | Rappel |
 |---|--:|--:|--:|
-| Hors cas difficiles | 40 | 100 % | 100 % |
-| Corpus complet | 47 | 100 % | 85,1 % |
+| Hors cas difficiles (Python, JavaScript, Java) | 60 | 100 % | 100 % |
+| Corpus complet | 72 | 100 % | 93,1 % |
 
-Le corpus et le détecteur ont le même auteur : **ces chiffres sont optimistes** et
-servent à détecter les régressions. Les 7 détections manquées
-(`corpus/06_hard_cases.py`) sont des limites connues : `getattr`, `importlib`,
-`__import__`, `exec`, fonction rangée dans un dictionnaire, un attribut d'instance
-ou passée en paramètre.
+Le corpus et le détecteur ont le même auteur : **ces chiffres sont optimistes**.
+En 1.2.0, les 7 cas difficiles de la version précédente sont devenus détectables ;
+l'annotation de `apply(hashlib.md5, …)` a été déplacée à la ligne où la fonction est
+transmise, qui est celle que l'outil signale. Cinq nouveaux cas, toujours manqués,
+ont été ajoutés : nom construit par concaténation, fonction renvoyée par une
+fonction, élément de liste, attribut d'un autre objet, variable de boucle.
 
-## 2. Rappel sur du code réel, contre un détecteur de référence indépendant
+JavaScript et Java ont en plus été mesurés sur du code réel (section 6). TypeScript
+n'est vérifié que par des exemples.
+
+## 2. Rappel Python sur du code réel, contre un détecteur de référence indépendant
 
 ```bash
 python benchmarks/oracle_recall.py --repos <dossier> --misses 60
@@ -35,47 +39,31 @@ passe par `tokenize` (bibliothèque standard), retire commentaires et chaînes, 
 cherche des motifs d'appels cryptographiques sur chaque ligne logique. Un appel est
 « retrouvé » si cbom-scan a signalé un actif dans la même ligne logique.
 
-Huit dépôts aux commits figés (voir `run_benchmarks.py`) : python-jose, PyJWT,
-Paramiko, PyCryptodome, cryptography, pyOpenSSL, Flask et Django.
-
-| Dépôt | Références | Retrouvées | Rappel brut |
-|---|--:|--:|--:|
-| python-jose | 113 | 112 | 99,1 % |
-| PyJWT | 174 | 23 | 13,2 % |
-| Paramiko | 22 | 22 | 100 % |
-| PyCryptodome | 1 425 | 1 408 | 98,8 % |
-| cryptography | 1 365 | 1 341 | 98,2 % |
-| pyOpenSSL | 15 | 11 | 73,3 % |
-| Flask | 1 | 1 | 100 % |
-| Django | 12 | 12 | 100 % |
-| **Total** | **3 127** | **2 930** | **93,7 %** |
+| Dépôt | Références | Retrouvées | Rappel brut | En 1.1.0 |
+|---|--:|--:|--:|--:|
+| python-jose | 113 | 112 | 99,1 % | 99,1 % |
+| PyJWT | 174 | 173 | 99,4 % | 13,2 % |
+| Paramiko | 22 | 22 | 100 % | 100 % |
+| PyCryptodome | 1 425 | 1 408 | 98,8 % | 98,8 % |
+| cryptography | 1 365 | 1 341 | 98,2 % | 98,2 % |
+| pyOpenSSL | 15 | 11 | 73,3 % | 73,3 % |
+| Flask | 1 | 1 | 100 % | 100 % |
+| Django | 12 | 12 | 100 % | 100 % |
+| **Total** | **3 127** | **3 080** | **98,5 %** | **93,7 %** |
 
 Par catégorie : hachage 98,6 %, chiffrement 99,7 %, clé publique 96,0 %,
-dérivation et MAC 99,3 %, jeton 43,5 %, TLS et aléa 20,0 % (5 références seulement).
+dérivation et MAC 99,3 %, jeton 99,3 %, TLS et aléa 20,0 % (5 références seulement).
 
-### Les 197 appels manqués, classés à la main
-
-| Cause | Nombre | Nature |
-|---|--:|---|
-| `jwt` est une *instance* `PyJWT()` (fixture de test) | 149 | **vraie limite** : le type des objets n'est pas suivi |
-| Import relatif dans la bibliothèque elle-même (`from .SHA256 import …`) | 14 | limite, sans effet sur un projet qui *utilise* la bibliothèque |
-| Bruit du détecteur de référence (enregistrement de classe, constante, import, `rust_openssl`, variable nommée `jwt`, `pytest.raises`) | 27 | pas un manqué |
-| `DSA.generate(1024)` : import fait dans une autre méthode | 3 | vraie limite (dynamique) |
-| `alg = algorithms.AES(key)` : signalé plus loin, au `Cipher(…)` qui le consomme | 4 | trouvé, mais sur une autre ligne |
-
-Après retrait du bruit et prise en compte des 4 cas signalés plus loin : **94,6 %**
-(2 934 sur 3 100). **Hors le motif « instance PyJWT » : 99,4 %.** Ces deux
-derniers chiffres reposent sur ma classification, non sur une mesure automatique.
-
-Avant de lancer cette mesure, 5 lacunes réelles ont été trouvées et comblées
-(`ciphers.base.Cipher`, SM4/SEED, `HMAC.HMAC` et `HKDF` de PyCryptodome,
-`dsa.generate_parameters`, constantes TLS importées directement) ; le rappel brut
-est passé de 93,3 % à 93,7 % grâce à elles.
+Le gain vient presque entièrement du suivi des instances `PyJWT` par les fixtures
+pytest typées. C'est un motif propre aux tests de PyJWT : **n'attendez pas le même
+gain sur une application ordinaire**. Les manqués restants sont surtout du bruit du
+détecteur de référence (enregistrement de classes, constantes), des imports relatifs
+à l'intérieur des bibliothèques elles-mêmes et des imports faits dans une autre méthode.
 
 ## 3. Relecture manuelle de la précision
 
-60 alertes issues du code, tirées au hasard (graine 11) parmi 3 576, sur les huit
-dépôts. L'échantillon est dominé par les tests de cryptography et de PyCryptodome.
+Mesure faite sur la **version 1.1.0**, non refaite en 1.2.0. 60 alertes issues du code,
+tirées au hasard (graine 11) parmi 3 576, sur les huit dépôts. L'échantillon est dominé par les tests de cryptography et de PyCryptodome.
 
 - **Algorithme annoncé : exact dans les 60 cas** (relu sur la ligne signalée).
 - **Gravité contestable : 4 cas sur 60 (6,7 %)**, avant correction :
@@ -117,4 +105,52 @@ fonction qui implémente une dérivation de clé.
 - la comparaison chiffrée avec [CBOMkit](https://github.com/cbomkit/cbomkit) ;
 - le comportement sur des projets applicatifs réels de grande taille autres que
   Flask et Django ;
-- les langages autres que Python (non pris en charge).
+- TypeScript sur du code réel ; des **applications** JavaScript ou Java réelles ;
+
+## 6. JavaScript et Java sur du code réel
+
+```bash
+python benchmarks/oracle_polyglot.py --repos <dossier> --misses 40
+```
+
+Détecteur de référence indépendant (analyse lexicale puis motifs, sans Tree-sitter),
+sur quatre dépôts : `auth0/node-jsonwebtoken` (`b924272`), `brix/crypto-js`
+(`ac34a5a`), `jwtk/jjwt` (`fb71496`), `apache/commons-codec` (`ae4d4f3`).
+
+| Dépôt | Références | Avant correction | Après |
+|---|--:|--:|--:|
+| commons-codec | 108 | 8,3 % | 100 % |
+| crypto-js | 204 | 0 % | 100 % |
+| jjwt | 8 | 100 % | 100 % |
+| node-jsonwebtoken | 141 | 4,3 % | 4,3 % |
+| **Total** | **461** | **5,0 %** | **70,7 %** |
+
+**La première mesure était de 5 %**, alors que tous les exemples écrits pour l'outil
+réussissaient. C'est la meilleure illustration de la faiblesse d'un corpus maison.
+
+- **node-jsonwebtoken** teste la bibliothèque par `require('../')` : l'outil ne peut pas
+  savoir que ce chemin désigne `jsonwebtoken`. En réécrivant cette seule ligne dans
+  une copie, comme le ferait un projet utilisateur, le rappel est de **99,3 %**
+  (140 sur 141 ; le manqué est un appel à la bibliothèque `jws`).
+- Les 100 % portent sur les **motifs du détecteur de référence**, et les corrections
+  ont été faites en regardant ces mêmes dépôts : ils ne valent pas pour du code neuf.
+- jjwt n'offre que 8 références, car il appelle la JCA à travers ses propres
+  utilitaires (`JcaTemplate`), que l'outil signale comme algorithmes non résolus.
+
+Défauts trouvés et corrigés : `CryptoJS` global non reconnu ; classe d'un même paquet
+Java ignorée ; 1 245 zones aveugles dues à une bibliothèque qui s'importe elle-même
+(16 désormais, et une bibliothèque non analysée compte une fois) ; **3DES-ECB classé
+« élevée » au lieu de « critique »**, dans les quatre langages.
+
+### Précision
+
+60 alertes tirées au hasard (graine 11) parmi 492 : la famille d'algorithme était
+exacte dans les 60 cas, la variante dans 58 (`CryptoJS.SHA3` avec `outputLength` 224
+ou 256 annoncé 512, corrigé). La relecture a aussi révélé que le chiffrement par mot
+de passe de CryptoJS, qui dérive la clé avec MD5, n'était pas signalé (corrigé quand
+le mot de passe est une chaîne constante). L'échantillon est dominé par les tests de
+deux bibliothèques : il ne dit rien de la précision sur une application.
+
+Note : `CryptoJS.SHA3` implémente Keccak d'origine, qui diffère du SHA-3 normalisé
+(FIPS 202). L'outil le nomme `SHA3`.
+

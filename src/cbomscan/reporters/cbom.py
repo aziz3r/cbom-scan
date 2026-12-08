@@ -131,6 +131,8 @@ def build_bom(result: ScanResult) -> Bom:
         "cbom-scan:score-hygiene": "non-evaluable" if result.scores.hygiene is None else str(result.scores.hygiene),
         "cbom-scan:score-pqc": "non-evaluable" if result.scores.pqc is None else str(result.scores.pqc),
         "cbom-scan:gate": "passed" if result.gate.passed else "failed",
+        "cbom-scan:verdict": result.verdict,
+        "cbom-scan:blind-spots": str(len(result.coverage.blind_spots)),
         "cbom-scan:ruleset-version": ruleset()["version"],
         "cbom-scan:python-files": str(result.coverage.python_files),
         "cbom-scan:pki-files": str(result.coverage.pki_files),

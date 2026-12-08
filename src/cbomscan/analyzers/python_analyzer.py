@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import re
+import textwrap
 from collections.abc import Callable, Iterator
 from typing import Any
 
 import tree_sitter_python
 from tree_sitter import Language, Node, Parser
 
-from ..models import Asset
+from ..models import Analysis, Asset, BlindSpot
 from .pyresolve import Resolver, TreeTooDeep, text, walk
 
 _LANGUAGE = Language(tree_sitter_python.language())
@@ -28,6 +29,15 @@ FINGERPRINT_RE = re.compile(r"fingerprint", re.I)
 HASH_METADATA = {"digest_size", "block_size", "name"}
 # Méthodes où un hachage identifie un objet (CertID d'OCSP, RFC 6960) au lieu de le protéger.
 IDENTIFYING_CALLS = ("add_certificate", "add_response", "add_certificate_by_hash")
+
+# Bibliothèques cryptographiques que cet analyseur ne sait pas lire : leur seule
+# présence est signalée comme zone aveugle.
+UNSUPPORTED_LIBRARIES = {
+    "nacl": "PyNaCl", "M2Crypto": "M2Crypto", "ecdsa": "ecdsa", "rsa": "rsa", "pyaes": "pyaes",
+    "pyDes": "pyDes", "oqs": "liboqs", "tlslite": "tlslite", "gnupg": "GnuPG", "blake3": "blake3",
+    "passlib": "passlib", "jwcrypto": "jwcrypto", "authlib": "authlib", "itsdangerous": "itsdangerous",
+    "werkzeug.security": "werkzeug.security", "django.contrib.auth.hashers": "hachage de mots de passe Django",
+}
 
 HASHES = {
     "md2": "MD2", "md4": "MD4", "md5": "MD5", "sha1": "SHA-1", "sha": "SHA-1",
@@ -174,17 +184,24 @@ class PythonAnalyzer:
 
     def analyze(self, source: bytes, path: str) -> tuple[list[Asset], bool]:
         """Retourne (actifs, erreur de syntaxe présente)."""
+        analysis = self.inspect(source, path)
+        return analysis.assets, analysis.has_error
+
+    def inspect(self, source: bytes, path: str, nested: bool = False) -> Analysis:
+        """Comme `analyze`, avec en plus les zones que l'analyse n'a pas pu voir."""
         tree = self._parser.parse(source)
         try:
             run = _Run(tree.root_node, source, path)
         except TreeTooDeep:
-            return [], True  # signalé comme analyse partielle
+            return Analysis([], True)  # signalé comme analyse partielle
+        run.nested = None if nested else self
         run.visit()
         run.mark_hybrids()
+        run.report_unsupported_libraries()
         if run.limited:
             for asset in run.assets:
                 asset.flags.add("context-limited")
-        return run.assets, tree.root_node.has_error
+        return Analysis(run.assets, tree.root_node.has_error, run.blind_spots)
 
 
 class _Run:
@@ -200,6 +217,8 @@ class _Run:
         self.budget = CONTEXT_BUDGET
         self.limited = False
         self._indexes: dict[int, ScopeIndex] = {}
+        self.blind_spots: list[BlindSpot] = []
+        self.nested: PythonAnalyzer | None = None  # sert à analyser une chaîne passée à exec
         self._cipher_arguments: set[str] | None = None
 
     def up(self, node: Node | None) -> Node | None:
@@ -224,6 +243,9 @@ class _Run:
         self.assets.append(asset)
         self._scope_of_asset[id(asset)] = id(self.r.scope_of(node))
         return asset
+
+    def blind(self, node: Node, reason: str) -> None:
+        self.blind_spots.append(BlindSpot(self.path, node.start_point[0] + 1, reason))
 
     def consume(self, node: Node | None) -> None:
         if node is not None:
@@ -375,10 +397,66 @@ class _Run:
                 self.on_attribute(node)
             elif node.type == "identifier":
                 self.on_identifier(node)
+            if node.type in {"identifier", "attribute"} and node.id not in self.consumed:
+                self.on_reference(node)
+
+    def on_reference(self, node: Node) -> None:
+        """Fonction de hachage passée sans être appelée : `appliquer(hashlib.md5, x)`."""
+        parent = self.up(node)
+        if parent is None or parent.type not in {"argument_list", "keyword_argument"}:
+            return
+        if parent.type == "keyword_argument" and parent.child_by_field_name("name") == node:
+            return
+        fqn = self.r.fqn(node) or ""
+        name = HASHES.get(fqn.removeprefix("hashlib.")) if fqn.startswith("hashlib.") else None
+        if name:
+            self.emit(node, name, usage="reference", symbol=f"{fqn} (référence)", confidence="medium")
+
+    def on_dynamic_code(self, node: Node) -> None:
+        """`exec`/`eval` : analysé si la chaîne est constante, sinon zone aveugle."""
+        call = Call(node, "exec", self.r)
+        source = call.value(0, "source")
+        if isinstance(source, bytes):
+            source = source.decode("utf-8", "replace")
+        if not isinstance(source, str) or self.nested is None:
+            self.blind(node, "code construit à l'exécution (exec/eval)")
+            return
+        for asset in self.nested.inspect(textwrap.dedent(source).encode(), self.path, nested=True).assets:
+            asset.line = node.start_point[0] + 1
+            asset.symbol = f"exec : {asset.symbol}"
+            asset.confidence = "medium"
+            asset.context = f"exec:{asset.context}"
+            self.assets.append(asset)
+            self._scope_of_asset[id(asset)] = id(self.r.scope_of(node))
+
+    def check_dynamic_access(self, node: Node, function: Node | None, fqn: str | None) -> None:
+        """`getattr(hashlib, nom)` ou `import_module(nom)` : la cible est inconnue."""
+        # Ce test s'exécute sur chaque appel : on ne prépare les arguments que si nécessaire.
+        is_getattr = self.r.is_builtin(function, "getattr")
+        if not (is_getattr or fqn == "importlib.import_module" or self.r.is_builtin(function, "__import__")):
+            return
+        call = Call(node, "", self.r)
+        if is_getattr:
+            base = self.r.fqn(call.arg(0))
+            if base and base.split(".")[0] in {"hashlib", "hmac", "ssl", "cryptography", "Crypto", "jwt"} \
+                    and not isinstance(call.value(1), str):
+                self.blind(node, f"membre de {base} choisi à l'exécution (getattr)")
+        elif call.arg(0) is not None and not isinstance(call.value(0), str):
+            self.blind(node, "module importé choisi à l'exécution")
+
+    def report_unsupported_libraries(self) -> None:
+        for module in sorted(self.r.imported_modules):
+            for prefix, label in UNSUPPORTED_LIBRARIES.items():
+                if module == prefix or module.startswith(prefix + "."):
+                    self.blind_spots.append(BlindSpot(self.path, 1, f"bibliothèque non analysée : {label}"))
 
     def on_call(self, node: Node) -> None:
         function = node.child_by_field_name("function")
+        if self.r.is_builtin(function, "exec", "eval"):
+            self.on_dynamic_code(node)
+            return
         fqn = self.r.fqn(function)
+        self.check_dynamic_access(node, function, fqn)
         if fqn is None:
             self.on_unresolved_call(node, function)
             return

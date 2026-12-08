@@ -11,7 +11,7 @@ from rich.text import Text
 from .. import __version__
 from ..models import Severity
 from ..scanner import ScanResult
-from .common import clean, coverage_warnings, location, score_text, status_text
+from .common import clean, coverage_warnings, files_summary, location, score_text, status_text
 
 STYLES = {
     Severity.CRITICAL: "bold red", Severity.HIGH: "red", Severity.MEDIUM: "dark_orange",
@@ -32,13 +32,11 @@ def _bar(value: int | None) -> Text:
 
 
 def render(result: ScanResult, console: Console, show_all: bool = True) -> None:
-    coverage = result.coverage
     header = Text()
     header.append(f"CBOM-Scan v{__version__}", style="bold")
     header.append(" — audit cryptographique et préparation post-quantique\n")
     header.append(
-        f"Cible : {clean(result.target)}  ({coverage.python_files} fichier(s) Python, "
-        f"{coverage.pki_files} certificat(s)/clé(s), {result.duration:.2f} s)", style="dim")
+        f"Cible : {clean(result.target)}  ({files_summary(result)}, {result.duration:.2f} s)", style="dim")
     console.print(Panel(header, box=box.ROUNDED))
 
     visible = [f for f in result.findings
@@ -81,7 +79,13 @@ def render(result: ScanResult, console: Console, show_all: bool = True) -> None:
     console.print(Text("Préparation PQC    ").append_text(_bar(result.scores.pqc)))
 
     if result.gate.passed:
-        console.print(Text("Statut CI : VALIDÉ (code 0)", style="bold green"))
+        if result.verdict == "partial":
+            console.print(Text(
+                f"Statut CI : VALIDÉ AVEC RÉSERVES (code 0) — non vu : {' ; '.join(result.gaps)}",
+                style="bold yellow"))
+        else:
+            console.print(Text("Statut CI : VALIDÉ (code 0) — aucune violation dans ce qui a été analysé",
+                               style="bold green"))
         remaining = sum(1 for f in result.active if f.quantum.value == "vulnerable")
         if remaining:
             console.print(Text(

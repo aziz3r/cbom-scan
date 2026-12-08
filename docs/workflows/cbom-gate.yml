@@ -22,4 +22,5 @@ jobs:
         with:
           path: "."
           strict-pqc: "false"
+          fail-on-incomplete: "false"
           upload-sarif: "false"
