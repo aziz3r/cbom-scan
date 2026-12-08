@@ -29,14 +29,22 @@ CONFIG_SUFFIXES = {".conf", ".cnf", ".cfg", ".ini", ".properties", ".yml", ".yam
 CONFIG_NAMES = {"dockerfile", ".env", "haproxy.cfg", "nginx.conf"}
 
 
+MAX_KEYS_PER_FILE = 5
+
+
 def embedded_keys(content: str, path: str) -> list[Asset]:
-    assets = []
-    for match in _EMBEDDED_KEY.finditer(content):
-        line = content.count("\n", 0, match.start()) + 1
+    matches = list(_EMBEDDED_KEY.finditer(content))
+    assets: list[Asset] = []
+    line, position = 1, 0
+    for match in matches[:MAX_KEYS_PER_FILE]:
+        line += content.count("\n", position, match.start())  # depuis la clé précédente : coût linéaire
+        position = match.start()
         assets.append(Asset(
             algorithm="unknown", path=path, line=line, kind="key", symbol="clé privée écrite dans le fichier",
             source="file", flags={"private-key"}, extra={"format": match.group(1)},
             context=f"embedded-key:{match.group(1)}"))
+    if len(matches) > MAX_KEYS_PER_FILE:  # fichiers de vecteurs de test : des milliers de clés
+        assets[-1].symbol = f"clés privées écrites dans le fichier ({len(matches)} au total)"
     return assets
 
 

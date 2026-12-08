@@ -51,6 +51,34 @@ permet de comparer les trois états. Pour la régénérer :
 .venv/bin/python scripts/build_demo.py
 ```
 
+## Analyse dynamique (facultative)
+
+Certains algorithmes ne sont connus qu'à l'exécution (variable d'environnement,
+configuration, appel construit). `cbom-trace` lance vos tests et relève
+l'algorithme, ses paramètres et la ligne, **sans aucune donnée ni clé** :
+
+```bash
+.venv/bin/cbom-trace -o runtime.json -- pytest -q
+```
+
+```bash
+.venv/bin/cbom-scan . --runtime runtime.json
+```
+
+Le rapport distingue ce qui est **confirmé**, ce que **seule l'exécution** a vu (les
+alertes « inconnu » correspondantes disparaissent) et ce qui n'a **pas été exécuté**.
+
+| Langage | Mécanisme | Limites |
+|---|---|---|
+| Python | crochets chargés au démarrage | un nom importé avant les crochets n'est pas vu |
+| Node (CommonJS et ES) | `NODE_OPTIONS=--require` | pas le navigateur |
+| Java | JDK Flight Recorder (JDK 21+) | algorithme sans le mode ni la taille de clé |
+
+> `cbom-trace` **exécute du code**, contrairement à `cbom-scan`. Uniquement sur du code
+> de confiance, jamais sur la Pull Request d'un inconnu avec des secrets disponibles.
+> Il ne voit que ce que vos tests exécutent : il complète l'analyse statique, il ne la
+> remplace pas.
+
 ## Interface web locale
 
 ```bash
@@ -96,6 +124,20 @@ connecter : arrêtez-la après usage et ne l'exposez jamais sur un réseau
 | 0 | Validé, ou validé avec réserves |
 | 1 | Bloqué par la politique |
 | 2 | Analyse impossible, ou analyse réseau incomplète sans autre violation |
+
+### Ce qui est lu
+
+- Code Python, JavaScript, TypeScript, Java, **notebooks**, composants Vue et Svelte,
+  scripts sans extension, fichiers minifiés (jusqu'à 5 Mo, `max_file_mb`).
+- **Clés privées écrites dans le code** ou la configuration, et protocoles TLS des
+  fichiers nginx, Apache, HAProxy, `.env`.
+- Les valeurs sont **suivies d'un fichier à l'autre** : constantes, réexports, et en
+  Python les arguments passés par les appelants d'une fonction.
+- Dossiers de dépendances : ignorés, sauf s'ils sont suivis par Git. `build/` et
+  `dist/` : lus, sauf si Git les ignore.
+- **Bibliothèques cryptographiques déclarées** (`requirements.txt`, `pyproject.toml`,
+  `package.json`, `pom.xml`, Gradle) : listées dans le CBOM avec leur niveau de prise
+  en charge. Ce n'est pas une recherche de vulnérabilités.
 
 ### Ce que « validé » veut dire
 
@@ -187,7 +229,9 @@ Les gravités et les recommandations sont dans
 ```
 src/cbomscan/
   analyzers/    python_analyzer.py, pyresolve.py, javascript_analyzer.py,
-                java_analyzer.py, common.py, pki.py, tls.py
+                java_analyzer.py, common.py, containers.py, text_analyzer.py, pki.py, tls.py
+  runtime/      trace.py, merge.py, hooks/ (analyse dynamique)
+  discovery.py  project.py (suivi entre fichiers)  dependencies.py
   reporters/    terminal, cbom, sarif, markdown, html
   data/         rules.yaml, algorithms.yaml, report.html
   policy.py     scoring.py     baseline.py     scanner.py     cli.py
@@ -195,37 +239,34 @@ src/cbomscan/
 
 ## Mesures
 
-Médiane de 3 analyses sur un Mac ARM **alors chargé**, aux commits figés
-([détails](benchmarks/RESULTS.md)). Les temps sur une machine au repos sont plus bas.
+Médiane de 3 analyses sur un Mac ARM **très chargé**, aux commits figés
+([détails](benchmarks/RESULTS.md)). Une machine au repos donne des temps plus bas.
 
 | Dépôt | Fichiers Python | Certificats et clés | Analyse |
 |---|--:|--:|--:|
-| PyJWT | 26 | 9 | 0,31 s |
-| Flask | 83 | 0 | 0,50 s |
-| Paramiko | 70 | 26 | 0,80 s |
-| PyCryptodome | 264 | 246 | 3,34 s |
-| cryptography | 245 | 1 338 | 4,53 s |
-| Django | 2 943 | 0 | 22,07 s |
+| PyJWT | 26 | 9 | 0,42 s |
+| Flask | 83 | 0 | 0,80 s |
+| Paramiko | 70 | 26 | 1,10 s |
+| cryptography | 245 | 1 338 | 4,81 s |
+| PyCryptodome | 264 | 246 | 5,89 s |
+| Django | 2 943 | 0 | 29,65 s |
 
-La génération et la validation du CBOM s'ajoutent à ce temps (jusqu'à 8 s pour
-1 338 fichiers de clés). Le temps est **linéaire** : des tests le vérifient, dans les
-quatre langages, sur des fichiers conçus pour ralentir l'analyse.
+La génération et la validation du CBOM s'ajoutent à ce temps (jusqu'à 9 s).
 
 **Qualité** ([méthode, réserves et limites](benchmarks/REVIEW.md)) :
 
-- **564 tests, couverture de 94 %** (lignes et branches), `ruff` et `mypy --strict`
+- plus de 620 tests, couverture de 93 % (lignes et branches), `ruff` et `mypy --strict`
   sans erreur ;
-- **Python, rappel sur 8 dépôts réels** contre un détecteur de référence indépendant :
-  98,5 % (3 080 sur 3 127). Une bonne part du progrès depuis la 1.1 vient d'un motif
-  propre aux tests de PyJWT ;
-- **Python, précision** (mesurée en 1.1, non refaite) : sur 60 alertes tirées au hasard,
-  l'algorithme annoncé était exact dans les 60 cas et 4 gravités étaient contestables ;
-- **JavaScript et Java, sur 4 dépôts réels** : rappel de 70,7 % brut (la première
-  mesure était de 5 %), 99 à 100 % sur trois dépôts. Le quatrième s'importe par
-  `require('../')`, que l'outil ne résout pas. Ce sont des bibliothèques, et les
-  corrections ont été faites en les regardant. **TypeScript n'est pas mesuré** ;
-- le corpus annoté donne 100 % de précision et 93,1 % de rappel, mais il a le même
-  auteur que l'outil : il sert aux non-régressions.
+- **rappel sur des dépôts réels**, contre des détecteurs de référence indépendants :
+  Python 98,5 % (8 dépôts, 3 127 références), JavaScript et Java 99,8 % (4 dépôts,
+  461 références). Ces dépôts sont des bibliothèques observées pendant le
+  développement : ne l'attendez pas sur n'importe quel projet ;
+- **précision non remesurée sur cette version**. Dernières relectures manuelles, non
+  indépendantes : algorithme exact sur 60 alertes Python (1.1) et JavaScript/Java
+  (1.2, avec 2 variantes fausses, corrigées) ; environ 7 % de gravités contestables ;
+- **TypeScript et l'analyse dynamique** ne sont vérifiés que sur des exemples.
+
+**Aucun outil de ce type n'est sans erreur.** Relisez les alertes et les zones aveugles.
 
 ## Positionnement
 
@@ -257,9 +298,9 @@ API ou d'une règle, et [CHANGELOG.md](CHANGELOG.md). Pour signaler une vulnéra
 
 ## Pistes d'évolution
 
-Mesure sur des applications JavaScript, TypeScript et Java, suivi des valeurs entre fonctions et
-fichiers, Go et C#, fichiers de configuration serveur, dépendances verrouillées,
-comparaison chiffrée avec CBOMkit.
+Mesurer la précision sur des applications réelles avec un relecteur indépendant,
+essayer l'analyse dynamique sur de vrais jeux de tests, suivi des types d'objets,
+Go et C#, comparaison chiffrée avec CBOMkit, publication sur PyPI.
 
 ## Licence
 

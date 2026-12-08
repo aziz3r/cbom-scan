@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -20,6 +21,7 @@ from typing import Any
 HOOKS = Path(__file__).parent / "hooks"
 JFR_EVENTS = ("jdk.SecurityProviderService", "jdk.TLSHandshake")
 FORMAT = 1
+MINIMUM_JAVA = 21  # l'événement jdk.SecurityProviderService manque aux anciens JDK
 
 
 def environment(directory: Path, root: Path) -> dict[str, str]:
@@ -54,6 +56,15 @@ def jfr_binary() -> str | None:
             candidate = Path(line.split("=", 1)[1].strip()) / "bin" / "jfr"
             return str(candidate) if candidate.is_file() else None
     return None
+
+
+def java_major_version() -> int | None:
+    java = shutil.which("java")
+    if java is None:
+        return None
+    done = subprocess.run([java, "-version"], capture_output=True, text=True, timeout=60)  # noqa: S603
+    found = re.search(r'version "(\d+)', done.stderr)
+    return int(found.group(1)) if found else None
 
 
 def java_sources(root: Path) -> dict[str, str]:
@@ -112,6 +123,8 @@ def collect(directory: Path, root: Path) -> tuple[list[dict[str, Any]], list[str
                     events += java_events(json.loads(done.stdout), sources)
                 except ValueError:
                     notes.append(f"enregistrement Java illisible : {recording.name}")
+    if recordings and (major := java_major_version()) is not None and major < MINIMUM_JAVA:
+        notes.append(f"Java {major} : les algorithmes ne sont enregistrés qu'à partir de Java {MINIMUM_JAVA}")
     unique = {json.dumps(e, sort_keys=True): e for e in events}
     return [unique[k] for k in sorted(unique)], notes
 

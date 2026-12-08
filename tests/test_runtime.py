@@ -72,7 +72,8 @@ def test_node_commonjs_and_es_modules(tmp_path):
     assert (2, "SHA-1") in places(observe(tmp_path, ["node", str(tmp_path / "m.mjs")])[1])
 
 
-@pytest.mark.skipif(shutil.which("javac") is None or trace.jfr_binary() is None, reason="JDK absent")
+@pytest.mark.skipif(shutil.which("javac") is None or trace.jfr_binary() is None
+                    or (trace.java_major_version() or 0) < trace.MINIMUM_JAVA, reason="JDK 21 ou plus requis")
 def test_java_program_through_flight_recorder(tmp_path):
     (tmp_path / "Main.java").write_text(JAVA)
     subprocess.run(["javac", "-d", str(tmp_path / "classes"), str(tmp_path / "Main.java")], check=True)

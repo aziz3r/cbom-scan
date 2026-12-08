@@ -131,3 +131,12 @@ def test_private_keys_written_in_source_or_config_are_found_without_leaking(tmp_
 ])
 def test_tls_settings_in_configuration_files(tmp_path, name, content, expected):
     assert {f.asset.algorithm for f in scan(tree(tmp_path, {name: content})).findings} == expected
+
+
+def test_a_file_full_of_keys_gives_a_few_findings_with_the_total(tmp_path):
+    """PyCryptodome : des fichiers de vecteurs contiennent des milliers de clés."""
+    key = "-----BEGIN PRIVATE KEY-----\n" + "A" * 64 + "\n-----END PRIVATE KEY-----\n"
+    (tmp_path / "vectors.json").write_text(key * 400)
+    findings = scan(tmp_path).findings
+    assert len(findings) == 5 and any("400 au total" in f.asset.symbol for f in findings)
+    assert sorted(f.asset.line for f in findings) == [1, 4, 7, 10, 13]

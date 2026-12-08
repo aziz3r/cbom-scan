@@ -510,6 +510,12 @@ class _Run:
             self.emit(node, LEGACY_TLS[rhs.removeprefix("ssl.")], kind="protocol",
                       symbol="maximum_version")
 
+    def _is_compared(self, node: Node) -> bool:
+        current = self.up(node)
+        while current is not None and current.type in {"tuple", "list", "set", "parenthesized_expression"}:
+            current = self.up(current)
+        return current is not None and current.type == "comparison_operator"
+
     def on_identifier(self, node: Node) -> None:
         """Constante importée directement : `from ssl import PROTOCOL_TLSv1`."""
         binding = self.r.lookup(text(node), self.r.scope_of(node))
@@ -521,8 +527,7 @@ class _Run:
             return
         if parent.type == "attribute" and parent.child_by_field_name("attribute") == node:
             return
-        if parent.type == "comparison_operator" or (parent.type == "assignment"
-                                                    and parent.child_by_field_name("left") == node):
+        if self._is_compared(node) or (parent.type == "assignment" and parent.child_by_field_name("left") == node):
             return
         fqn = self.r.fqn(node) or ""
         legacy = None
@@ -542,8 +547,8 @@ class _Run:
             self.emit(node, OPENSSL_LEGACY_METHODS[fqn.rsplit(".", 1)[-1]], kind="protocol", symbol=fqn)
             return
         if fqn.startswith("ssl.") and fqn.removeprefix("ssl.") in LEGACY_TLS:
-            # Désactiver une ancienne version (options |= ssl.OP_NO_...) n'est pas concerné.
-            if parent is not None and parent.type == "comparison_operator":
+            # Comparer une version n'est pas l'activer (y compris `v in (A, B)`).
+            if self._is_compared(node):
                 return
             self.emit(node, LEGACY_TLS[fqn.removeprefix("ssl.")], kind="protocol", symbol=fqn)
 

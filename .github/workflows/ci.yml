@@ -35,6 +35,14 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - run: pip install -e '.[dev,demo]'
+      # L'analyse dynamique est testée avec de vrais programmes Node et Java.
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
       - name: Tests avec couverture (échoue sous 90 %)
         run: coverage run -m pytest -q && coverage report
       - run: python benchmarks/evaluate_corpus.py

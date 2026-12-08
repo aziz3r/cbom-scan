@@ -2,6 +2,24 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
+## 1.3.0
+
+### Ajouté
+- **Analyse dynamique** : `cbom-trace` (Python, Node, Java) et `cbom-scan --runtime`.
+- **Suivi entre fichiers** : constantes, réexports, imports relatifs, paquet qui
+  s'importe lui-même, arguments des appelants (Python).
+- **Inventaire des bibliothèques cryptographiques** déclarées, dans les rapports et le CBOM.
+- Notebooks, Vue, Svelte, scripts sans extension ; clés privées écrites dans le code ;
+  directives TLS des fichiers de configuration.
+
+### Corrigé
+- **Un dossier nommé `build`, `dist` ou `venv` n'était jamais lu**, sans le signaler :
+  du code pouvait échapper au contrôle et le projet être « validé ».
+- Les fichiers minifiés sont analysés.
+
+### Changé
+- Taille maximale d'un fichier : 5 Mo (`max_file_mb`).
+
 ## 1.2.0
 
 ### Ajouté

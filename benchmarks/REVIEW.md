@@ -154,3 +154,34 @@ deux bibliothèques : il ne dit rien de la précision sur une application.
 Note : `CryptoJS.SHA3` implémente Keccak d'origine, qui diffère du SHA-3 normalisé
 (FIPS 202). L'outil le nomme `SHA3`.
 
+
+## 7. Version 1.3.0 : suivi entre fichiers, découverte des fichiers, dynamique
+
+| Mesure | 1.2.0 | 1.3.0 |
+|---|--:|--:|
+| Rappel JavaScript et Java, 4 dépôts (461 références) | 70,7 % | **99,8 %** |
+| Rappel Python, 8 dépôts (3 127 références) | 98,5 % | 98,5 % |
+
+Le gain JavaScript vient de la résolution de `require('../')` vers le nom du paquet.
+Les réserves de la section 6 demeurent : bibliothèques, et dépôts observés pendant le
+développement. **Ces chiffres sont un plancher sur ces dépôts, pas une promesse sur le
+vôtre.**
+
+**La précision n'a pas été remesurée** depuis les versions 1.1 (Python) et 1.2
+(JavaScript, Java). La 1.3 ajoute des alertes (clés écrites dans les fichiers, appels
+`jsonwebtoken` désormais reconnus, dont beaucoup « à vérifier ») qui n'ont pas été
+relues par échantillon.
+
+Régressions trouvées sur les dépôts réels, avant publication, et corrigées :
+
+- 4 501 alertes sur les fichiers de vecteurs de PyCryptodome (une par clé privée) :
+  au plus 5 par fichier, avec le total ;
+- analyse de PyCryptodome passée de 3 à 57 secondes et de Django de 15 à 40 secondes
+  par le suivi des appelants et des réexports, déclenché trop largement.
+
+### Analyse dynamique
+
+Vérifiée par `tests/test_runtime.py` sur de petits programmes écrits pour l'occasion
+(algorithme venant d'une variable d'environnement, `getattr` construit, modules ES,
+Java). **Elle n'a pas été essayée sur les tests d'un projet réel**, car cela revient à
+exécuter du code tiers.

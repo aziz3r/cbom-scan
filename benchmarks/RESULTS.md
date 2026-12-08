@@ -1,28 +1,28 @@
 # Benchmarks
 
-cbom-scan 1.2.0, Python 3.12.15, Darwin arm64.
+cbom-scan 1.3.0, Python 3.12.15, Darwin arm64.
 Durée d'analyse : médiane de 3 exécutions. La génération et la validation du CBOM sont mesurées à part.
 Aucune configuration. Tous les CBOM ont passé la validation du schéma CycloneDX 1.6.
 
 | Dépôt | Commit | .py | Certificats/clés | Analyse | CBOM | Alertes et actifs | Hors tests | Critiques | Élevées | PQC | À vérifier |
 |---|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|
-| [mpdavis/python-jose](https://github.com/mpdavis/python-jose/tree/018b310ddb8b50dcfd09a0c152117835a21dd656) | `018b310` | 38 | 0 | 0.20 s | 0.03 s | 118 | 16 | 0 | 0 | 7 | 53 |
-| [jpadilla/pyjwt](https://github.com/jpadilla/pyjwt/tree/0d231bfe088fc9af9a102ad04533daa50cbb2ac5) | `0d231bf` | 26 | 9 | 0.31 s | 0.03 s | 195 | 7 | 13 | 2 | 22 | 7 |
-| [paramiko/paramiko](https://github.com/paramiko/paramiko/tree/0e9ccb91e0f9a68f2587233d523ad7fe46e730fe) | `0e9ccb9` | 70 | 26 | 0.80 s | 0.04 s | 63 | 29 | 6 | 18 | 15 | 6 |
-| [Legrandin/pycryptodome](https://github.com/Legrandin/pycryptodome/tree/3c046b5e791153851ec54bf4e197b815ee145211) | `3c046b5` | 264 | 246 | 3.34 s | 0.58 s | 1710 | 59 | 102 | 207 | 154 | 814 |
-| [pyca/cryptography](https://github.com/pyca/cryptography/tree/36b661e480cf01bca924e329a7701cd7f4773c16) | `36b661e` | 245 | 1338 | 4.53 s | 7.62 s | 2973 | 765 | 196 | 721 | 786 | 133 |
-| [pyca/pyopenssl](https://github.com/pyca/pyopenssl/tree/edd41a01e7853958afe578df97198400fc13c80f) | `edd41a0` | 18 | 0 | 0.32 s | 0.01 s | 31 | 0 | 9 | 0 | 14 | 2 |
-| [pallets/flask](https://github.com/pallets/flask/tree/49943b5a94413a530761350f04e896f76e8d620e) | `49943b5` | 83 | 0 | 0.50 s | 0.01 s | 1 | 1 | 1 | 0 | 0 | 0 |
-| [django/django](https://github.com/django/django/tree/6627fe5101667a292bc47f62f37edc49eb593207) | `6627fe5` | 2943 | 0 | 22.07 s | 0.02 s | 28 | 19 | 8 | 0 | 0 | 4 |
+| [mpdavis/python-jose](https://github.com/mpdavis/python-jose/tree/018b310ddb8b50dcfd09a0c152117835a21dd656) | `018b310` | 38 | 0 | 0.28 s | 0.03 s | 126 | 16 | 0 | 8 | 7 | 53 |
+| [jpadilla/pyjwt](https://github.com/jpadilla/pyjwt/tree/0d231bfe088fc9af9a102ad04533daa50cbb2ac5) | `0d231bf` | 26 | 9 | 0.42 s | 0.04 s | 205 | 11 | 13 | 12 | 22 | 7 |
+| [paramiko/paramiko](https://github.com/paramiko/paramiko/tree/0e9ccb91e0f9a68f2587233d523ad7fe46e730fe) | `0e9ccb9` | 70 | 26 | 1.10 s | 0.05 s | 67 | 29 | 6 | 22 | 15 | 6 |
+| [Legrandin/pycryptodome](https://github.com/Legrandin/pycryptodome/tree/3c046b5e791153851ec54bf4e197b815ee145211) | `3c046b5` | 264 | 246 | 5.89 s | 0.87 s | 1830 | 59 | 113 | 316 | 154 | 814 |
+| [pyca/cryptography](https://github.com/pyca/cryptography/tree/36b661e480cf01bca924e329a7701cd7f4773c16) | `36b661e` | 245 | 1338 | 4.81 s | 8.99 s | 2988 | 775 | 196 | 736 | 786 | 133 |
+| [pyca/pyopenssl](https://github.com/pyca/pyopenssl/tree/edd41a01e7853958afe578df97198400fc13c80f) | `edd41a0` | 18 | 0 | 0.48 s | 0.02 s | 36 | 0 | 9 | 5 | 14 | 2 |
+| [pallets/flask](https://github.com/pallets/flask/tree/49943b5a94413a530761350f04e896f76e8d620e) | `49943b5` | 83 | 0 | 0.80 s | 0.01 s | 1 | 1 | 1 | 0 | 0 | 0 |
+| [django/django](https://github.com/django/django/tree/6627fe5101667a292bc47f62f37edc49eb593207) | `6627fe5` | 2943 | 0 | 29.65 s | 0.03 s | 28 | 19 | 8 | 0 | 0 | 4 |
 
 ## Règles les plus fréquentes
 
-- **python-jose** : RV004 (47), PQ002 (5), RV005 (4), PQ003 (2), RV006 (2)
-- **pyjwt** : PQ002 (16), CR009 (8), RV004 (7), PQ003 (6), CR005 (5)
-- **paramiko** : CR016 (18), PQ001 (8), RV008 (6), CR005 (5), PQ003 (5)
-- **pycryptodome** : RV005 (626), RV002 (145), PQ003 (121), CR016 (117), CR013 (49)
-- **cryptography** : CR016 (551), PQ002 (545), PQ003 (147), CR014 (97), CR002 (94)
-- **pyopenssl** : PQ003 (14), CR005 (7), CR007 (2), RV004 (2)
+- **python-jose** : RV004 (47), CR016 (8), PQ002 (5), RV005 (4), PQ003 (2)
+- **pyjwt** : PQ002 (16), CR016 (11), CR009 (8), RV004 (7), PQ003 (6)
+- **paramiko** : CR016 (22), PQ001 (8), RV008 (6), CR005 (5), PQ003 (5)
+- **pycryptodome** : RV005 (626), CR016 (237), RV002 (145), PQ003 (121), RV004 (43)
+- **cryptography** : CR016 (566), PQ002 (545), PQ003 (147), CR014 (97), CR002 (94)
+- **pyopenssl** : PQ003 (14), CR005 (7), CR016 (5), CR007 (2), RV004 (2)
 - **flask** : CR002 (1)
 - **django** : IN001 (11), CR002 (6), RV004 (4), CR010 (1), CR001 (1)
 

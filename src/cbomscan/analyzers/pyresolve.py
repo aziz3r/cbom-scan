@@ -417,9 +417,6 @@ class Resolver:
                 return self.value(binding.node, depth + 1)
             if binding.kind == "import":
                 return self.project_constant(binding.fqn)
-            if binding.kind == "param":
-                found = self.parameter_values(node)
-                return found[0] if len(found) == 1 else UNKNOWN
         if kind == "attribute":
             fqn = self.fqn(node)
             return self.project_constant(fqn) if fqn else UNKNOWN
@@ -449,6 +446,8 @@ class Resolver:
         if found is None or self.project is None:
             return fqn
         relative, name = found
+        if not self.project.may_reexport_crypto(relative):
+            return fqn
         return self.project.python_facts(relative).aliases.get(name, fqn)
 
     def project_constant(self, fqn: str) -> Any:

@@ -14,7 +14,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-MAX_CHAIN = 8  # longueur maximale d'une chaîne de réexports
+# Un module qui ne mentionne rien de tout cela ne peut pas réexporter une primitive.
+_CRYPTO_MENTION = re.compile(
+    rb"hashlib|hmac|ssl|jwt|jose|crypto|Crypto|requests|httpx|OpenSSL|bcrypt|argon2|random|md5|sha")
 MAX_CALLER_FILES = 200
 _JS_SUFFIXES = (".js", ".ts", ".mjs", ".cjs", ".tsx", ".jsx", ".mts", ".cts")
 
@@ -37,8 +39,15 @@ class Project:
         self._packages: dict[str, str] | None = None
         self._java: dict[str, str | None] | None = None
         self._calls: dict[tuple[str, str], list[dict[Any, Any]] | None] = {}
+        self._contents: dict[str, bytes | None] = {}  # un fichier consulté n'est lu qu'une fois
+        self._mentions: dict[str, bool] = {}
 
     def read(self, relative: str) -> bytes | None:
+        if relative not in self._contents:
+            self._contents[relative] = self._load(relative)
+        return self._contents[relative]
+
+    def _load(self, relative: str) -> bytes | None:
         path = self.files.get(relative)
         if path is None:
             return None
@@ -77,6 +86,14 @@ class Project:
             if relative is not None:
                 return (relative, ".".join(parts[cut:])) if len(parts) - cut == 1 else None
         return None
+
+    def may_reexport_crypto(self, relative: str) -> bool:
+        """Pré-filtre : évite d'analyser chaque module importé d'un grand projet."""
+        known = self._mentions.get(relative)
+        if known is None:
+            data = self.read(relative)
+            known = self._mentions[relative] = data is not None and _CRYPTO_MENTION.search(data) is not None
+        return known
 
     def python_facts(self, relative: str) -> ModuleFacts:
         if relative in self._facts:
