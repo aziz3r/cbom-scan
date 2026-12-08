@@ -56,7 +56,7 @@ class Project:
         except OSError:
             return None
 
-    # ── Python ────────────────────────────────────────────────────────────
+    # Python
     @property
     def python_modules(self) -> dict[str, str | None]:
         """Nom pointé -> fichier. Les suffixes ambigus valent None."""
@@ -140,7 +140,7 @@ class Project:
             self._calls[key] = calls
         return self._calls[key]
 
-    # ── JavaScript et TypeScript ──────────────────────────────────────────
+    # JavaScript et TypeScript
     @property
     def packages(self) -> dict[str, str]:
         """Dossier contenant un package.json -> nom du paquet."""
@@ -191,7 +191,7 @@ class Project:
         self._facts[relative] = facts
         return facts
 
-    # ── Java ──────────────────────────────────────────────────────────────
+    # Java
     def java_constant(self, class_name: str, constant: str) -> Any:
         """Valeur de `static final` d'une classe du projet, si la classe est unique."""
         if self._java is None:

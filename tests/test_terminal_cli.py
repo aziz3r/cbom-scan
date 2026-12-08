@@ -27,7 +27,7 @@ def project(write, tmp_path, **files):
     return tmp_path / "p"
 
 
-# ── Terminal ──────────────────────────────────────────────────────────────────
+# Terminal
 def test_wide_table_shows_everything_that_matters():
     text = render(scan(EXAMPLES / "vulnerable"))
     for expected in ("CRITIQUE", "CR010", "MD5", "auth/hash.py:7", "Argon2id", "BLOQUÉ (code 1)",
@@ -78,7 +78,7 @@ def test_hide_ok_filters_conforming_assets():
     assert "Aucun actif cryptographique à afficher" in console.file.getvalue()
 
 
-# ── CLI ───────────────────────────────────────────────────────────────────────
+# CLI
 def invoke(*arguments, **kwargs):
     return runner.invoke(app, [str(a) for a in arguments], **kwargs)
 

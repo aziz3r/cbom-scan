@@ -5,6 +5,7 @@ Aucune donnée, aucun mot de passe, aucune clé. Un crochet ne lève jamais d'er
 et ne modifie pas le résultat de l'appel observé.
 """
 
+import atexit
 import functools
 import json
 import os
@@ -17,15 +18,77 @@ _SKIPPED = (os.sep + "site-packages" + os.sep, os.sep + "node_modules" + os.sep)
 _seen = set()
 
 
+def _project_path(name):
+    """Chemin relatif d'un fichier du projet, sinon None."""
+    if name.startswith("<"):
+        return None
+    path = os.path.realpath(name)
+    if not path.startswith(_ROOT) or any(part in path for part in _SKIPPED):
+        return None
+    return path[len(_ROOT):].replace(os.sep, "/")
+
+
+def _append(event):
+    with open(_OUTPUT, "a", encoding="utf-8") as handle:
+        handle.write(json.dumps(event, sort_keys=True) + "\n")
+
+
+def _install_line_tracking():
+    """Noter quelles lignes du projet ont réellement tourné (Python 3.12+).
+
+    Chaque ligne n'est signalée qu'une fois puis désactivée : le coût reste faible.
+    """
+    monitoring = getattr(sys, "monitoring", None)
+    if monitoring is None:
+        return
+    tool = next((number for number in (3, 4) if monitoring.get_tool(number) is None), None)
+    if tool is None:
+        return
+    paths, pending, count = {}, {}, [0]
+
+    def flush():
+        try:
+            for path in list(pending):
+                _append({"language": "Python", "path": path, "executed": sorted(pending.pop(path))})
+            count[0] = 0
+        except Exception:
+            pass
+
+    def on_line(code, line):
+        try:
+            name = code.co_filename
+            if name not in paths:
+                paths[name] = _project_path(name)
+            if paths[name] is not None:
+                pending.setdefault(paths[name], set()).add(line)
+                count[0] += 1
+                if count[0] >= 500:
+                    flush()
+        except Exception:
+            pass
+        return monitoring.DISABLE
+
+    monitoring.use_tool_id(tool, "cbom-trace")
+    monitoring.register_callback(tool, monitoring.events.LINE, on_line)
+    monitoring.set_events(tool, monitoring.events.LINE)
+    atexit.register(flush)
+    _append({"language": "Python", "tracking": "lines"})
+
+
 def _location():
-    """Première ligne du projet dans la pile d'appels."""
+    """(chemin, ligne, fonction du projet, fonction de bibliothèque qu'elle a appelée)."""
     frame = sys._getframe(2)
+    via, importing = None, False
     while frame is not None:
         name = frame.f_code.co_filename
-        if not name.startswith("<"):
-            path = os.path.realpath(name)
-            if path.startswith(_ROOT) and not any(part in path for part in _SKIPPED):
-                return path[len(_ROOT):].replace(os.sep, "/"), frame.f_lineno
+        path = _project_path(name)
+        if path is not None:
+            return path, frame.f_lineno, frame.f_code.co_qualname if hasattr(frame.f_code, "co_qualname") else None, \
+                None if importing else via
+        if name.startswith("<frozen importlib"):
+            importing = True  # la cryptographie d'un import n'est pas celle d'un appel
+        elif not name.startswith("<") and os.path.dirname(os.path.abspath(name)) != _HERE:
+            via = (str(frame.f_globals.get("__name__", "")), getattr(frame.f_code, "co_qualname", frame.f_code.co_name))
         frame = frame.f_back
     return None
 
@@ -36,6 +99,10 @@ def _record(api, algorithm, **details):
         if where is None or not _OUTPUT:
             return
         event = {"language": "Python", "api": api, "algorithm": str(algorithm), "path": where[0], "line": where[1]}
+        if where[2]:
+            event["function"] = where[2]
+        if where[3]:
+            event["via"] = "{}:{}".format(*where[3])
         event.update({key: value for key, value in details.items() if value is not None})
         line = json.dumps(event, sort_keys=True)
         if line not in _seen:
@@ -110,8 +177,58 @@ def _install_stdlib():
         _wrap(ssl.SSLContext, name, observe_tls)
 
 
+_SALT = os.urandom(16)
+_nonces = {}  # empreinte de (clé, nonce) -> empreinte du message ; jamais écrites
+
+
+def _digest(*parts):
+    import hashlib
+
+    state = hashlib.blake2b(key=_SALT)  # blake2b n'est pas observé comme un usage du projet
+    for part in parts:
+        data = bytes(part)
+        state.update(len(data).to_bytes(8, "big") + data)
+    return state.digest()
+
+
+def _watch_nonces(module, name):
+    """Signaler une même clé et un même nonce employés pour deux messages différents."""
+    original = getattr(module, name, None)
+    if original is None:
+        return
+
+    class Watched:
+        def __init__(self, key, *args, **kwargs):
+            self._inner = original(key, *args, **kwargs)
+            self._key = _digest(key)
+
+        def encrypt(self, nonce, data, associated_data):
+            result = self._inner.encrypt(nonce, data, associated_data)
+            try:
+                place = _digest(self._key, nonce)
+                message = _digest(data, associated_data or b"")
+                if _nonces.setdefault(place, message) != message:
+                    _record(f"{name}.encrypt", "nonce-reuse")
+            except Exception:
+                pass
+            return result
+
+        def __getattr__(self, attribute):
+            return getattr(self._inner, attribute)
+
+    for attribute in ("generate_key",):
+        if hasattr(original, attribute):
+            setattr(Watched, attribute, staticmethod(getattr(original, attribute)))
+    Watched.__name__ = Watched.__qualname__ = name
+    setattr(module, name, Watched)
+
+
 def _install_cryptography(module):
     name = module.__name__
+    if name.endswith("ciphers.aead"):
+        for cipher in ("AESGCM", "AESCCM", "AESOCB3", "ChaCha20Poly1305"):
+            _watch_nonces(module, cipher)
+        return
     if name.endswith("asymmetric.rsa"):
         _wrap(module, "generate_private_key", lambda a, k, r: _record(
             "rsa.generate_private_key", "RSA", key_size=r.key_size))
@@ -221,4 +338,8 @@ def _chain_next_sitecustomize():
 if _OUTPUT:
     _install_stdlib()
     sys.meta_path.insert(0, _AfterImport())
+    try:
+        _install_line_tracking()
+    except Exception:
+        pass
 _chain_next_sitecustomize()

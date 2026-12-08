@@ -34,7 +34,7 @@ public final class CbomAgent {
     private CbomAgent() {
     }
 
-    // ── points d'entrée appelés par le code injecté ─────────────────────────
+    // Points d'entrée appelés par le code injecté
     public static void cipher(String transformation) {
         record("Cipher", transformation, 0);
     }
@@ -87,7 +87,7 @@ public final class CbomAgent {
         }
     }
 
-    // ── instrumentation ─────────────────────────────────────────────────────
+    // Instrumentation
     public static void premain(String arguments, Instrumentation instrumentation) {
         try {
             instrumentation.addTransformer(new ClassFileTransformer() {

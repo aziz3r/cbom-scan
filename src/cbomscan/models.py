@@ -140,6 +140,8 @@ class Coverage:
     parse_errors: list[str] = field(default_factory=list)
     skipped: list[str] = field(default_factory=list)
     unsupported: dict[str, int] = field(default_factory=dict)
+    runtime_problems: list[str] = field(default_factory=list)  # exécution incomplète
+    text_search: bool = True  # recherche textuelle de noms dans les langages non analysés
     network_errors: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
     blind_spots: list[BlindSpot] = field(default_factory=list)

@@ -17,17 +17,33 @@ class RuntimeError_(ValueError):
 
 
 def load(path: Path) -> list[dict[str, Any]]:
+    """Usages cryptographiques observés."""
+    return [e for e in _read(path) if isinstance(e.get("path"), str) and isinstance(e.get("line"), int)]
+
+
+def _read(path: Path) -> list[dict[str, Any]]:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
         if data.get("tool") != "cbom-trace" or data.get("format") != 1:
             raise RuntimeError_(f"fichier d'exécution non reconnu : {path}")
-        events = [e for e in data["events"] if isinstance(e, dict)
-                  and isinstance(e.get("path"), str) and isinstance(e.get("line"), int)]
-        return events
+        return [e for e in data["events"] if isinstance(e, dict)]
     except RuntimeError_:
         raise
     except (OSError, ValueError, KeyError, AttributeError, TypeError) as error:
         raise RuntimeError_(f"fichier d'exécution illisible ({path}) : {error}") from error
+
+
+def load_lines(path: Path) -> dict[str, set[int]] | None:
+    """Lignes exécutées par fichier ; None si l'exécution ne les a pas relevées."""
+    events = _read(path)
+    if not any(e.get("tracking") == "lines" for e in events):
+        return None
+    found: dict[str, set[int]] = {}
+    for event in events:
+        lines = event.get("executed")
+        if isinstance(event.get("path"), str) and isinstance(lines, list):
+            found.setdefault(event["path"], set()).update(n for n in lines if isinstance(n, int))
+    return found
 
 
 def _known(name: str) -> str | None:
@@ -45,6 +61,8 @@ def to_asset(event: dict[str, Any]) -> Asset | None:
     if isinstance(curve, str):
         curve, bits = NODE_CURVES.get(curve.lower(), (curve, size))
         common["curve"], size = curve, bits
+    if raw == "nonce-reuse":
+        return Asset("nonce-reuse", usage="encryption", **common)
     if raw == "PBKDF2":
         digest = hash_name(str(event.get("hash", "")))
         iterations = event.get("iterations")
@@ -125,7 +143,9 @@ def _adds_precision(static: Asset, observed: Asset) -> bool:
     return static.key_size is not None and observed.key_size is not None and static.key_size != observed.key_size
 
 
-def merge(static: list[Asset], observed: list[Asset]) -> tuple[list[Asset], dict[str, int]]:
+def merge(static: list[Asset], observed: list[Asset],
+          lines: dict[str, set[int]] | None = None, generated: list[Asset] | None = None,
+          generated_lines: dict[str, set[int]] | None = None) -> tuple[list[Asset], dict[str, int]]:
     """Marque les actifs statiques confirmés ; retourne ceux que seul le dynamique a précisés.
 
     Les actifs statiques « inconnu » que l'exécution a identifiés au même endroit
@@ -159,9 +179,39 @@ def merge(static: list[Asset], observed: list[Asset]) -> tuple[list[Asset], dict
         if not matched and key not in seen:
             seen.add(key)
             only_runtime.append(event)
-    confirmed = sum("confirmed-at-runtime" in a.flags for a in static)
-    resolved = sum("resolved-at-runtime" in a.flags for a in static)
-    executed = confirmed + resolved
-    return only_runtime, {"observed": len(kept), "confirmed": confirmed, "only_runtime": len(only_runtime),
-                          "resolved": resolved,
-                          "not_executed": max(0, sum(a.source == "code" for a in static) - executed)}
+    counts = {"line_executed": 0, "not_executed": 0, "untraced": 0}
+    for asset in static:
+        if asset.source != "code" or asset.flags & {"confirmed-at-runtime", "resolved-at-runtime"}:
+            continue
+        # Seul Python relève les lignes ; ailleurs, on ne sait pas si le code a tourné.
+        if lines is None or not asset.path.endswith((".py", ".pyw")) or "textual" in asset.flags:
+            counts["untraced"] += 1
+        elif asset.line in lines.get(asset.path, set()):
+            asset.flags.add("line-executed")
+            counts["line_executed"] += 1
+        else:
+            asset.flags.add("not-executed")
+            counts["not_executed"] += 1
+    # Valeurs inventées : elles prouvent qu'une ligne est atteignable, rien de plus. Elles ne
+    # confirment ni ne remplacent aucune alerte, et leurs découvertes restent « à vérifier ».
+    reached = 0
+    for asset in static:
+        if "not-executed" in asset.flags and asset.line in (generated_lines or {}).get(asset.path, set()):
+            asset.flags.remove("not-executed")
+            asset.flags.add("reached-by-generation")
+            counts["not_executed"] -= 1
+            reached += 1
+    known = {(a.path, a.line, family(a.algorithm)) for a in [*static, *only_runtime]}
+    discovered = 0
+    for event in generated or []:
+        near = {(event.path, event.line + offset, family(event.algorithm)) for offset in range(-3, 4)}
+        if known & near:
+            continue
+        known.add((event.path, event.line, family(event.algorithm)))
+        event.flags.add("generated")
+        only_runtime.append(event)
+        discovered += 1
+    return only_runtime, {"observed": len(kept), "only_runtime": len(only_runtime) - discovered,
+                          "confirmed": sum("confirmed-at-runtime" in a.flags for a in static),
+                          "resolved": sum("resolved-at-runtime" in a.flags for a in static),
+                          "reached_by_generation": reached, "found_by_generation": discovered, **counts}

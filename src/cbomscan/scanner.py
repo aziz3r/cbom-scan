@@ -11,29 +11,40 @@ from typing import Protocol
 
 from . import baseline as baseline_module
 from . import dependencies, parallel
-from .analyzers import text_analyzer, tls
+from . import learned as learned_module
+from .analyzers import binary, cloud, generic, hardcoded, text_analyzer, tls
 from .analyzers.containers import component_script, notebook_cells
 from .analyzers.java_analyzer import JavaAnalyzer
 from .analyzers.javascript_analyzer import JavaScriptAnalyzer
 from .analyzers.pki import PKI_SUFFIXES, analyze_pki
 from .analyzers.python_analyzer import PythonAnalyzer
+from .analyzers.shell_analyzer import ShellAnalyzer
+from .analyzers.sql_analyzer import SqlAnalyzer
 from .config import Config
 from .discovery import ALWAYS_SKIPPED, DEPENDENCY_DIRS, NOT_A_GAP, DiscoveryError, iter_files
 from .models import Analysis, Asset, BlindSpot, Coverage, Finding
 from .policy import evaluate
 from .project import Project
-from .runtime.merge import merge
+from .runtime.merge import family, merge
 from .scoring import Scores, compute
 
 SKIPPED_DIRS = ALWAYS_SKIPPED | DEPENDENCY_DIRS  # pour les outils de mesure
 COMPONENT_SUFFIXES = {".vue", ".svelte"}
-SHEBANG_LANGUAGES = {b"python": "Python", b"python3": "Python", b"node": "JavaScript"}
+SHEBANG_LANGUAGES = {b"python": "Python", b"python3": "Python", b"node": "JavaScript", b"sh": "Shell",
+                     b"bash": "Shell", b"zsh": "Shell"}
 SOURCE_LANGUAGES = {".py": "Python", ".pyw": "Python", ".js": "JavaScript", ".jsx": "JavaScript",
                     ".mjs": "JavaScript", ".cjs": "JavaScript", ".ts": "TypeScript", ".tsx": "TypeScript",
-                    ".mts": "TypeScript", ".cts": "TypeScript", ".java": "Java"}
+                    ".mts": "TypeScript", ".cts": "TypeScript", ".java": "Java", ".sh": "Shell", ".bash": "Shell",
+                    ".zsh": "Shell", ".sql": "SQL"}
 OTHER_LANGUAGES = {".kt": "Kotlin", ".go": "Go", ".rs": "Rust", ".c": "C/C++", ".cpp": "C/C++",
                    ".cs": "C#", ".rb": "Ruby", ".php": "PHP", ".swift": "Swift", ".scala": "Scala",
-                   ".dart": "Dart", ".m": "Objective-C"}
+                   ".dart": "Dart", ".m": "Objective-C", ".h": "C/C++", ".hpp": "C/C++", ".cc": "C/C++",
+                   ".cxx": "C/C++", ".mm": "Objective-C", ".kts": "Kotlin", ".groovy": "Groovy", ".pl": "Perl",
+                   ".pm": "Perl", ".lua": "Lua", ".ex": "Elixir", ".exs": "Elixir", ".ps1": "PowerShell",
+                   ".psm1": "PowerShell"}
+TEXT_SEARCH_RULE = "GN001"  # la désactiver coupe la recherche textuelle
+LEARNED_RULE = "GN003"  # la désactiver tait les entrées non confirmées de la base apprise
+GENERATED_RULE = "GN002"  # la désactiver écarte les découvertes faites avec des valeurs inventées
 MAX_FILE_BYTES = 5_000_000
 MAX_TEXT_BYTES = 1_000_000  # recherche de secrets et de réglages dans les autres fichiers
 
@@ -86,6 +97,10 @@ class ScanResult:
             found.append(f"{sum(coverage.unsupported.values())} fichier(s) dans un langage non pris en charge")
         if coverage.network_errors:
             found.append("analyse réseau incomplète")
+        if coverage.runtime_problems:
+            found.append("exécution incomplète")
+        if self.runtime.get("not_executed"):
+            found.append(f"{self.runtime['not_executed']} usage(s) cryptographique(s) jamais exécuté(s)")
         if any("analyse de contexte limitée" in note for note in coverage.notes):
             found.append("contexte limité sur des fichiers très volumineux")
         return found
@@ -198,18 +213,25 @@ def scan(
     fail_on_incomplete: bool = False,
     runtime: list[Asset] | None = None,
     jobs: int | None = None,
+    runtime_problems: list[str] | None = None,
+    executed_lines: dict[str, set[int]] | None = None,
+    generated: list[Asset] | None = None,
+    generated_lines: dict[str, set[int]] | None = None,
+    learned: list[learned_module.Entry] | None = None,
 ) -> ScanResult:
     started = time.perf_counter()
     config = config or Config()
     strict_pqc = strict_pqc or config.strict_pqc
     min_score = min_score if min_score is not None else config.min_score
     today = today or dt.date.today()
-    coverage = Coverage()
+    coverage = Coverage(text_search=TEXT_SEARCH_RULE not in config.disabled_rules)
     findings: list[Finding] = []
+    recalled: list[Asset] = []  # tiré de la base apprise
     python = PythonAnalyzer()
     javascript = JavaScriptAnalyzer()
     analyzers: dict[str, SourceAnalyzer] = {
-        "Python": python, "JavaScript": javascript, "TypeScript": javascript, "Java": JavaAnalyzer()}
+        "Python": python, "JavaScript": javascript, "TypeScript": javascript, "Java": JavaAnalyzer(),
+        "Shell": ShellAnalyzer(), "SQL": SqlAnalyzer()}
 
     if target is not None:
         if not target.exists():
@@ -230,6 +252,8 @@ def scan(
             if dependencies.is_manifest(path.name):
                 _read_manifest(path, relative, coverage)
             language = SOURCE_LANGUAGES.get(suffix) or shebang_language(path)
+            if path.name == "Dockerfile" or suffix == ".dockerfile":
+                language = "Shell"
             container = "notebook" if suffix == ".ipynb" else "composant" if suffix in COMPONENT_SUFFIXES else None
             if suffix in OTHER_LANGUAGES:
                 other = OTHER_LANGUAGES[suffix]
@@ -238,6 +262,16 @@ def scan(
                 size = path.stat().st_size
                 is_config = suffix in text_analyzer.CONFIG_SUFFIXES or path.name.lower() in text_analyzer.CONFIG_NAMES
                 if language is None and container is None and suffix not in PKI_SUFFIXES:
+                    with path.open("rb") as handle:
+                        compiled = binary.is_binary(handle.read(4))
+                    if compiled:
+                        coverage.unsupported["programme compilé"] = coverage.unsupported.get("programme compilé", 0) + 1
+                        if size <= binary.MAX_BYTES:
+                            found_inside = binary.find(path.read_bytes(), relative)
+                            findings += [evaluate(a, config, strict_pqc) for a in found_inside]
+                        else:
+                            coverage.skipped.append(f"{relative} (programme compilé trop volumineux)")
+                        continue
                     # Autres fichiers : clés privées écrites en clair et réglages TLS.
                     if size <= MAX_TEXT_BYTES:
                         data = path.read_bytes()
@@ -246,9 +280,13 @@ def scan(
                             extra = text_analyzer.embedded_keys(content, relative)
                             if is_config:
                                 extra += text_analyzer.configuration(content, relative)
+                            if suffix in OTHER_LANGUAGES and coverage.text_search:
+                                extra += generic.inspect(content, relative, OTHER_LANGUAGES[suffix])
                             findings += _judge(extra, content, config, strict_pqc, today, coverage)
                     elif is_config:
                         coverage.skipped.append(f"{relative} (configuration trop volumineuse)")
+                    elif suffix in OTHER_LANGUAGES:
+                        coverage.skipped.append(f"{relative} (trop volumineux pour la recherche textuelle)")
                     continue
                 if size > limit:
                     coverage.skipped.append(f"{relative} (plus de {limit // 1_000_000} Mo)")
@@ -295,18 +333,40 @@ def scan(
                 coverage.notes.append(
                     f"{relative} : analyse de contexte limitée (fichier très volumineux ou imbriqué)")
             assets = analysis.assets + text_analyzer.embedded_keys(content, relative)
+            if language == "Shell" and (is_config or path.name == "Dockerfile"):
+                assets += text_analyzer.configuration(content, relative)
+            if language == "Python" and container is None:
+                assets += hardcoded.find(content, relative) + cloud.find(content, relative)
+            if learned and language == "Python" and container is None:
+                doubted = {a.line for a in analysis.assets if a.algorithm == "unknown"}
+                recalled += learned_module.find(content, relative, learned, doubted)
             source_lines = content if container != "notebook" else ""
             findings += _judge(assets, source_lines, config, strict_pqc, today, coverage)
 
     coverage.blind_spots = group_libraries(coverage.blind_spots)
     coverage.blind_spots += _unsupported_dependencies(coverage)
 
+    coverage.runtime_problems += runtime_problems or []
     summary: dict[str, int] = {}
     if runtime is not None:
-        only_runtime, summary = merge([f.asset for f in findings], runtime)
+        if GENERATED_RULE in config.disabled_rules:
+            generated = None
+        only_runtime, summary = merge([f.asset for f in findings], runtime, executed_lines,
+                                      generated, generated_lines)
         # Une alerte « inconnu » que l'exécution a identifiée est remplacée par le fait observé.
-        findings = [f for f in findings if "resolved-at-runtime" not in f.asset.flags]
+        # Une alerte bloquante n'est jamais effacée : le journal vient du programme observé.
+        findings = [f for f in findings if f.blocking or "resolved-at-runtime" not in f.asset.flags]
         findings += [evaluate(a, config, strict_pqc) for a in only_runtime]
+
+    # La base ne fait qu'ajouter : rien de ce qui précède n'est modifié, et un fait déjà établi
+    # au même endroit n'est pas répété.
+    established = {(f.asset.path, f.asset.line, family(f.asset.algorithm)) for f in findings}
+    for asset in recalled:
+        place = (asset.path, asset.line, family(asset.algorithm))
+        if place in established or ("learned" in asset.flags and LEARNED_RULE in config.disabled_rules):
+            continue
+        established.add(place)
+        findings.append(evaluate(asset, config, strict_pqc))
 
     for endpoint in tls_targets or []:
         assets, notes, errors = tls.inspect(endpoint)

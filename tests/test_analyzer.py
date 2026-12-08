@@ -163,7 +163,7 @@ def test_deeply_nested_input_does_not_crash(analyze):
     analyze("x = " + "[" * 3000 + "]" * 3000)
 
 
-# ── Contexte : erreurs de jugement relevées sur du code réel ─────────────────
+# Contexte : erreurs de jugement relevées sur du code réel
 @pytest.mark.parametrize("code, rule", [
     # PyCryptodome : étapes internes de bcrypt/PBKDF2, pas un stockage de mot de passe
     ("from Crypto.Hash import SHA512\ndef _bcrypt_pbkdf(password, salt):\n    return SHA512.new(password).digest()\n", "OK001"),

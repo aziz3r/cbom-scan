@@ -82,6 +82,8 @@ JWT-none:        {primitive: signature, quantum: not-applicable}
 JWT-unverified:  {primitive: signature, quantum: not-applicable}
 TLS-unverified:  {primitive: other, quantum: not-applicable}
 insecure-random: {primitive: drbg, quantum: not-applicable}
+hardcoded-key:   {primitive: other, quantum: not-applicable}
+nonce-reuse:     {primitive: other, quantum: not-applicable}
 unknown:         {primitive: unknown, quantum: unknown}
 
 SSLv2:   {primitive: other, quantum: unknown}

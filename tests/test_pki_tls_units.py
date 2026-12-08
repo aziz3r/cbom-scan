@@ -26,7 +26,7 @@ def analyze(data, name):
     return [(a.kind, a.algorithm, a.key_size, a.curve, sorted(a.flags)) for a in assets], notes
 
 
-# ── Clés ─────────────────────────────────────────────────────────────────────
+# Clés
 def test_public_keys_pem():
     rsa_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     pem = lambda key: key.public_key().public_bytes(  # noqa: E731
@@ -80,7 +80,7 @@ def test_private_key_report_never_contains_the_key():
     assert body and not any(line in dump for line in body)
 
 
-# ── Certificats ──────────────────────────────────────────────────────────────
+# Certificats
 class _ClaimsSha1:
     """Enveloppe d'un vrai certificat qui annonce une signature SHA-1.
 
@@ -157,7 +157,7 @@ def test_cbom_validation_rejects_a_non_conforming_document():
         cbom.validate('{"bomFormat": "CycloneDX", "specVersion": "1.6", "components": [{"type": "nonsense"}]}')
 
 
-# ── Sonde TLS : fonctions internes ───────────────────────────────────────────
+# Sonde TLS : fonctions internes
 def parse_hello(data):
     record_type, record_version, length = struct.unpack("!BHH", data[:5])
     assert record_type == 0x16 and length == len(data) - 5

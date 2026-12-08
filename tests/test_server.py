@@ -129,7 +129,7 @@ def test_serve_requires_a_folder():
     assert CliRunner().invoke(app, ["--serve"]).exit_code == 2
 
 
-# ── Cas limites ──────────────────────────────────────────────────────────────
+# Cas limites
 def test_unknown_pages_and_methods(web):
     assert request(web, url="/inconnue", token=False)[0].status == 404
     assert request(web, url="/api/inconnu")[0].status == 404

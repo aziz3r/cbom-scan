@@ -18,7 +18,7 @@ from conftest import EXAMPLES
 MD5 = "import hashlib\nhashlib.md5(b'x')\n"
 
 
-# ── Scanner ──────────────────────────────────────────────────────────────────
+# Scanner
 def test_missing_target_is_an_error(tmp_path):
     with pytest.raises(ScanError):
         scan(tmp_path / "absent")
@@ -82,7 +82,7 @@ def test_network_findings_do_not_need_a_target():
     assert result.coverage.network_errors and result.target == "-oProxy"
 
 
-# ── Baseline et exceptions ───────────────────────────────────────────────────
+# Baseline et exceptions
 def test_baseline_roundtrip(tmp_path):
     result = scan(EXAMPLES / "vulnerable")
     path = tmp_path / "sous" / "b.json"
@@ -115,7 +115,7 @@ def test_multiple_rules_in_one_suppression(write, tmp_path):
     assert scan(path.parent).gate.passed
 
 
-# ── Configuration ────────────────────────────────────────────────────────────
+# Configuration
 def test_valid_configuration(write):
     path = write(".cbomscan.yml", "exclude: [a]\nstrict_pqc: true\nmin_score: 70\ndisabled_rules: [RV002]\n"
                                   "mosca:\n  data_lifetime_years: 10\n  migration_years: 3\n  quantum_horizon_years: 12\n"
@@ -140,7 +140,7 @@ def test_unreadable_configuration(tmp_path):
         load_config(tmp_path / "absent.yml")
 
 
-# ── Politique ────────────────────────────────────────────────────────────────
+# Politique
 def test_disabled_default_rule_falls_back_safely():
     finding = evaluate(Asset("SHA-256", "a.py", 1), Config(disabled_rules=["OK001"]))
     assert finding.rule_id == "OK001" and finding.severity.value == "ok"
@@ -165,7 +165,7 @@ def test_rsa_without_key_size_has_unknown_classical_status():
     assert finding.classical.value == "unknown"
 
 
-# ── Rapports ─────────────────────────────────────────────────────────────────
+# Rapports
 def test_markdown_truncates_long_tables_and_lists_suppressions(write, tmp_path):
     body = "import hashlib\n" + "hashlib.md5(b'x')\n" * 45
     body += 'hashlib.sha1(b"z")  # cbom-scan: ignore[CR002] reason="justifié @équipe"\n'

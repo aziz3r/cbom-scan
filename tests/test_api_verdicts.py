@@ -238,6 +238,8 @@ def test_verdict_of_each_recognised_api(analyze, label, code, expected):
 
 # Règles qui ne peuvent venir que de fichiers (certificats, clés) ou du réseau.
 FILE_OR_NETWORK_ONLY = {"CR014", "CR015", "CR016", "IN003"}
+TEXT_SEARCH_ONLY = {"GN001", "GN002", "GN003", "GN004",  # couvertes par leurs fichiers de test dédiés
+                    "CR018", "CR019", "RV009"}
 
 
 def test_every_rule_is_triggered_by_a_real_case(analyze):
@@ -249,5 +251,5 @@ def test_every_rule_is_triggered_by_a_real_case(analyze):
     for path in [*(ROOT / "benchmarks" / "corpus").glob("*.py"), *EXAMPLES.rglob("*.py")]:
         reached |= {f.rule_id for f in analyze(path.read_text())}
     declared = {rule["id"] for rule in ruleset()["rules"]}
-    assert declared - reached - FILE_OR_NETWORK_ONLY == set()
+    assert declared - reached - FILE_OR_NETWORK_ONLY - TEXT_SEARCH_ONLY == set()
     assert reached - declared == set()

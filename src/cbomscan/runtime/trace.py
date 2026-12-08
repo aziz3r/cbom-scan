@@ -170,18 +170,23 @@ def collect(directory: Path, root: Path) -> tuple[list[dict[str, Any]], list[str
     return [unique[k] for k in sorted(unique)], notes
 
 
-def run(command: list[str], root: Path, output: Path) -> int:
+def run(command: list[str], root: Path, output: Path, cwd: Path | None = None,
+        timeout: int | None = None) -> int:
     with tempfile.TemporaryDirectory(prefix="cbom-trace-") as temporary:
         directory = Path(temporary).resolve()
         try:
-            code = subprocess.run(command, env=environment(directory, root)).returncode  # noqa: S603
+            # La sortie de la commande observée part sur stderr : stdout reste celle du rapport.
+            code = subprocess.run(  # noqa: S603
+                command, env=environment(directory, root), cwd=cwd, timeout=timeout,
+                stdout=2 if cwd is not None else None).returncode
         except OSError as error:
             print(f"cbom-trace : commande impossible : {error}", file=sys.stderr)
             return 2
         events, notes = collect(directory, root)
     output.write_text(json.dumps({"tool": "cbom-trace", "format": FORMAT, "command_exit_code": code,
                                   "notes": notes, "events": events}, indent=2) + "\n", encoding="utf-8")
-    print(f"cbom-trace : {len(events)} usage(s) cryptographique(s) observé(s) -> {output}", file=sys.stderr)
+    usages = sum("line" in event for event in events)
+    print(f"cbom-trace : {usages} usage(s) cryptographique(s) observé(s) -> {output}", file=sys.stderr)
     for note in notes:
         print(f"cbom-trace : {note}", file=sys.stderr)
     return code

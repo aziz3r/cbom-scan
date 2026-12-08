@@ -23,7 +23,7 @@ def blind(code):
     return [b.reason for b in PythonAnalyzer().inspect(code.encode(), "x.py").blind_spots]
 
 
-# ── Appels détournés désormais résolus ───────────────────────────────────────
+# Appels détournés désormais résolus
 @pytest.mark.parametrize("code, expected", [
     ("import hashlib\ngetattr(hashlib, 'md5')(b'')\n", [(2, "MD5")]),
     ("import importlib\nimportlib.import_module('hashlib').sha1(b'')\n", [(2, "SHA-1")]),
@@ -87,7 +87,7 @@ def test_mutated_options_are_not_trusted(analyze):
     assert [f.rule_id for f in analyze(untouched)] == ["CR009"]
 
 
-# ── Verdict à trois niveaux ──────────────────────────────────────────────────
+# Verdict à trois niveaux
 def project(write, tmp_path, name, content):
     write(f"p/{name}", content)
     return tmp_path / "p"
@@ -141,7 +141,7 @@ def test_blind_spots_reach_every_report(write, tmp_path):
     assert (properties["cbom-scan:verdict"], properties["cbom-scan:blind-spots"]) == ("partial", "1")
 
 
-# ── Plusieurs langages ensemble ──────────────────────────────────────────────
+# Plusieurs langages ensemble
 def test_mixed_project_and_slash_suppressions(write, tmp_path):
     write("p/a.py", "import hashlib\nhashlib.md5(b'')\n")
     write("p/web/b.ts", "import { createHash } from 'node:crypto';\n"

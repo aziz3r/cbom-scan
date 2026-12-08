@@ -43,7 +43,7 @@ def run(code: str):
     return [evaluate(a, Config()) for a in assets]
 
 
-# ── Robustesse : aucune entrée ne doit faire planter l'analyseur ─────────────
+# Robustesse : aucune entrée ne doit faire planter l'analyseur
 @SETTINGS
 @given(st.text())
 def test_arbitrary_text_never_crashes(code):
@@ -79,7 +79,7 @@ def test_deep_nesting_is_handled(depth):
     run("[" * depth + "]" * depth + "\n")
 
 
-# ── Invariants de jugement ───────────────────────────────────────────────────
+# Invariants de jugement
 SNIPPETS = [spellings(m, mem, a)["membre importé"] for m, mem, a, _ in CASES]
 
 
@@ -124,7 +124,7 @@ def test_baseline_of_a_scan_makes_the_same_scan_pass(chosen):
         assert second.gate.passed and not second.violations
 
 
-# ── Sorties : jamais de contenu actif ────────────────────────────────────────
+# Sorties : jamais de contenu actif
 @SETTINGS
 @given(st.text())
 def test_markdown_escape_leaves_no_active_characters(value):
@@ -141,7 +141,7 @@ def test_clean_removes_control_characters(value):
     assert not any((ord(c) < 32 and c != "\ufffd") or 0x7F <= ord(c) <= 0x9F for c in cleaned)
 
 
-# ── Entrées externes ─────────────────────────────────────────────────────────
+# Entrées externes
 @SETTINGS
 @given(st.text(max_size=60))
 def test_parse_target_only_raises_value_error(value):

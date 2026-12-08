@@ -68,4 +68,6 @@ def pqc_score(findings: list[Finding]) -> int | None:
 
 
 def compute(findings: list[Finding]) -> Scores:
+    # Recherche textuelle et valeurs inventées ne prouvent aucun usage : hors des scores.
+    findings = [f for f in findings if not f.asset.flags & {"textual", "generated", "learned", "binary-signature"}]
     return Scores(hygiene=hygiene_score(findings), pqc=pqc_score(findings))

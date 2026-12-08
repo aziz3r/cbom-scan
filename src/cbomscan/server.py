@@ -88,7 +88,9 @@ def run_scan(root: Path, relative: str, strict_pqc: bool) -> dict[str, Any]:
             if index >= MAX_FILES:
                 raise RequestError(HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
                                    f"plus de {MAX_FILES} fichiers : choisir un sous-dossier")
-        result = scan(target, config=config, strict_pqc=strict_pqc)
+        result = scan(target, config=config, strict_pqc=strict_pqc,
+                      # Une page web ne doit jamais pouvoir déclencher une exécution.
+                      runtime_problems=["code lu seulement : l'interface web n'exécute rien"])
         cbom_text = cbom.render(result)
     except (ConfigError, ScanError, cbom.CbomValidationError) as error:
         raise RequestError(HTTPStatus.UNPROCESSABLE_ENTITY, str(error)) from None
